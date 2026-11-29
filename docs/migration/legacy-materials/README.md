@@ -15,7 +15,7 @@ Use the immutable source links below when reading an old snapshot. Access to pri
 
 ## Target inventory
 
-Paths in the first column are relative to the listed legacy family root. For HK reading copies, they retain the original link spelling. Counts cover the audit baseline, including links repaired since then.
+Original targets are relative to the listed legacy family root. For HK reading copies, they retain the original link spelling. Counts cover the audit baseline, including links repaired since then.
 
 | Family | Original target | Occurrences | Historical destination | Evidence |
 | --- | --- | ---: | --- | --- |
@@ -25,4 +25,4 @@ Paths in the first column are relative to the listed legacy family root. For HK 
 
 ## Provenance and limits
 
-Source revisions follow the historical-materials manifest and repository inventory. Each source target was checked against the complete Git tree at the recorded immutable revision. Historical workspace destinations additionally use the gitlink recorded in the workspace tree. The original local-only data snapshot remains unavailable. Unresolved rows need source history or retained artifact evidence before further correction.
+Source revisions follow the historical-materials manifest and repository inventory. Each source target was checked against the complete Git tree at the recorded immutable revision. Historical workspace destinations additionally use the gitlink recorded in the workspace tree. Unresolved rows need source history or retained artifact evidence before further correction.
