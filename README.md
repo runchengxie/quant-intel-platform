@@ -32,6 +32,7 @@ Start with the [getting started guide](docs/getting-started.md). Global market r
 
 ## Documentation
 
+- [Historical link resolution](docs/migration/legacy-materials/README.md)
 - [Getting started](docs/getting-started.md)
 - [New-machine setup](docs/new-machine-setup.en.md)
 - [System architecture](docs/architecture.md)

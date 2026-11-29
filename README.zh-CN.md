@@ -34,6 +34,7 @@ uv run dm --help
 
 ## 文档
 
+- [历史链接复核](docs/migration/legacy-materials/README.md)
 - [入门指南](docs/getting-started.zh-CN.md)：准备环境并运行报告
 - [新机器配置](docs/new-machine-setup.md)：了解本地环境和配置
 - [系统架构](docs/architecture.zh-CN.md)：查看报告生成和投递流程
