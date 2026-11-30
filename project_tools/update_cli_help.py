@@ -54,15 +54,18 @@ def _build_help_block() -> str:
     sections.append(("dm --help", _collect_help([])))
     for command in CLI_SUBCOMMANDS:
         sections.append((f"dm {command} --help", _collect_help([command])))
-    for command, function in (
-        ("market-pack-site-content", "pack_main"),
-        ("market-verify-site-content", "verify_main"),
+    for command, module, function in (
+        ("market-pack-site-content", "site_content_cli", "pack_main"),
+        ("market-verify-site-content", "site_content_cli", "verify_main"),
+        ("market-pack-site-transfer", "site_content_transfer_cli", "pack_main"),
+        ("market-materialize-site-transfer", "site_content_transfer_cli", "materialize_main"),
+        ("market-inspect-site-transfer", "site_content_transfer_cli", "inspect_main"),
     ):
         result = subprocess.run(
             [
                 sys.executable,
                 "-c",
-                f"import sys; from market_intel_publication.site_content_cli import {function}; sys.argv=[{command!r}, '--help']; {function}()",
+                f"import sys; from market_intel_publication.{module} import {function}; sys.argv=[{command!r}, '--help']; {function}()",
             ],
             check=True,
             capture_output=True,

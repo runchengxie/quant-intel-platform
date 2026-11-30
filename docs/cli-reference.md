@@ -155,6 +155,47 @@ options:
                         Expected and installed immutable Git revision
   --output OUTPUT       New external destination; never replaced
   --receipt RECEIPT     New external JSON receipt path
+
+$ market-pack-site-transfer --help
+usage: market-pack-site-transfer [-h] --expected-producer-revision EXPECTED_PRODUCER_REVISION --base BASE --base-sha256 BASE_SHA256 --output OUTPUT --receipt RECEIPT --target TARGET --target-sha256 TARGET_SHA256
+
+Pack a verified exact target as hash-deduplicated transfer v1.
+
+options:
+  -h, --help            show this help message and exit
+  --expected-producer-revision EXPECTED_PRODUCER_REVISION
+  --base BASE
+  --base-sha256 BASE_SHA256
+  --output OUTPUT       New archive path; never replaced
+  --receipt RECEIPT     New JSON receipt path
+  --target TARGET
+  --target-sha256 TARGET_SHA256
+
+$ market-materialize-site-transfer --help
+usage: market-materialize-site-transfer [-h] --expected-producer-revision EXPECTED_PRODUCER_REVISION --base BASE --base-sha256 BASE_SHA256 --output OUTPUT --receipt RECEIPT --transfer TRANSFER --transfer-sha256 TRANSFER_SHA256
+
+Materialize the exact original canonical target ZIP and receipt.
+
+options:
+  -h, --help            show this help message and exit
+  --expected-producer-revision EXPECTED_PRODUCER_REVISION
+  --base BASE
+  --base-sha256 BASE_SHA256
+  --output OUTPUT       New archive path; never replaced
+  --receipt RECEIPT     New JSON receipt path
+  --transfer TRANSFER
+  --transfer-sha256 TRANSFER_SHA256
+
+$ market-inspect-site-transfer --help
+usage: market-inspect-site-transfer [-h] --expected-producer-revision EXPECTED_PRODUCER_REVISION --transfer TRANSFER --transfer-sha256 TRANSFER_SHA256
+
+Inspect a bounded verified transfer envelope as JSON.
+
+options:
+  -h, --help            show this help message and exit
+  --expected-producer-revision EXPECTED_PRODUCER_REVISION
+  --transfer TRANSFER
+  --transfer-sha256 TRANSFER_SHA256
 ```
 <!-- cli-help:end -->
 
@@ -168,3 +209,5 @@ options:
 详见[比较规则](agent-research-review.md)。
 
 公开快照传输：market-pack-site-content --help 与 market-verify-site-content --help。参阅[内容包文档](publication/site-content-bundles.zh-CN.md)。
+
+增量传输：`market-pack-site-transfer --help`、`market-inspect-site-transfer --help` 和 `market-materialize-site-transfer --help`。参阅[完整字节还原契约](publication/site-content-transfers.zh-CN.md)。
