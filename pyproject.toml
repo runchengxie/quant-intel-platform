@@ -58,6 +58,9 @@ include = ["daily_messenger*", "tushare_jobs*", "ops_common*", "a_share_daily*",
 "market_intel_commentary" = ["prompts/*.md"]
 
 [project.scripts]
+market-pack-site-transfer = "market_intel_publication.site_content_transfer_cli:pack_main"
+market-materialize-site-transfer = "market_intel_publication.site_content_transfer_cli:materialize_main"
+market-inspect-site-transfer = "market_intel_publication.site_content_transfer_cli:inspect_main"
 market-pack-site-content = "market_intel_publication.site_content_cli:pack_main"
 market-verify-site-content = "market_intel_publication.site_content_cli:verify_main"
 dm = "daily_messenger.cli:main"

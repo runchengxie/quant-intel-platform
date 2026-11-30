@@ -91,3 +91,5 @@ JSON 回执置于归档外，不能单独授权公开发布。保留原始内容
 更新已校验的输入目录时，导出器始终重建 data/health.json 与 data/us_daily_status.json，旧内容不会进入新包。daily_summaries.summaries 和 insights.insights 由已有 owner 源绑定函数筛选，insights.outcomes 重新计算。保留的记录仍须通过严格公开字段和证据校验；导出快照及已校验归档要求完整绑定。健康检查时间必须等于清单中的候选时间。
 
 Markdown 与图片的公开准入仍由 owner 负责。传输保留索引内已准入的原始字节，并执行各类契约已声明的 Markdown／图片哈希校验（周报，以及亚洲新闻与报告的绑定）。未声明下载哈希的历史报告索引继续沿用原有准入契约。传输哈希不能证明任意正文都不含保密信息。
+
+增量传输：[完整字节还原契约](site-content-transfers.zh-CN.md)。

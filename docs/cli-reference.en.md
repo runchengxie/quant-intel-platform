@@ -55,3 +55,5 @@ See [Agent report access](agent-market-brief.md) for validation and limits.
 interface. See [comparison semantics](agent-research-review.md).
 
 Public snapshot transport: market-pack-site-content --help and market-verify-site-content --help. See [content bundles](publication/site-content-bundles.md).
+
+Incremental transport: `market-pack-site-transfer --help`, `market-inspect-site-transfer --help`, and `market-materialize-site-transfer --help`. See [exact reconstruction](publication/site-content-transfers.md).

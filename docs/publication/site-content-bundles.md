@@ -106,3 +106,5 @@ and [Platform publication boundaries](../platform-publication.en.md).
 When updating a verified input root, the exporter always rebuilds data/health.json and data/us_daily_status.json. Their stale source contents are excluded. It also filters daily_summaries.summaries and insights.insights through the existing owner source-binding functions, and recomputes insights.outcomes. Surviving records retain strict public fields and evidence checks; the exported snapshot and verified archive require full bindings. The health check time must equal the manifest candidate time.
 
 Markdown and image admission remains the owner's responsibility. The transport preserves indexed owner-admitted bytes and enforces declared Markdown/image hashes where the family contract has them (weekly recap and Asia news/report binding). Legacy report indexes without a download digest retain their existing admission contract. A transport digest does not establish that arbitrary prose is free of confidential information.
+
+Incremental transport: [exact reconstruction contract](site-content-transfers.md).
