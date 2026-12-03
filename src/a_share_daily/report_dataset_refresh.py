@@ -384,6 +384,25 @@ def _promote_negative_manifest(
     receipt["manifest_promoted"] = True
 
 
+def _require_complete_destination_window(
+    destination_dir: Path, dates: Sequence[str], *, positive_target: bool
+) -> None:
+    """Legacy promotion cannot replace metadata for retained owner partitions."""
+    data = destination_dir / "data"
+    allowed = {_partition_path(destination_dir, date) for date in dates}
+    if data.is_symlink():
+        raise PromotionValidationError(
+            "owner_cumulative_publication_required", "Owner publication is required for linked data"
+        )
+    for index, path in enumerate(data.rglob("*.parquet"), start=1):
+        if index > 20_000 or path.is_symlink() or not positive_target or path not in allowed:
+            raise PromotionValidationError(
+                "owner_cumulative_publication_required",
+                "Retained partitions require owner-controlled cumulative publication; "
+                "the staged window cannot replace their manifest",
+            )
+
+
 def _promote_validated_manifest(
     manifest: dict[str, Any],
     *,
@@ -417,6 +436,12 @@ def _promote_validated_manifest(
             "staging_validated": True,
         }
     )
+    promotable_dates = complete if dataset == "dc_concept_cons" else written
+    _require_complete_destination_window(
+        destination_dir,
+        promotable_dates,
+        positive_target=target_date in promotable_dates,
+    )
     if target_date in empty:
         _promote_negative_manifest(
             manifest,
@@ -449,7 +474,6 @@ def _promote_validated_manifest(
         )
 
     replacements: list[tuple[Path, Path]] = []
-    promotable_dates = complete if dataset == "dc_concept_cons" else written
     for trade_date in promotable_dates:
         source = _partition_path(stage_dir, trade_date)
         _require_nonempty_partition(source, trade_date=trade_date)
