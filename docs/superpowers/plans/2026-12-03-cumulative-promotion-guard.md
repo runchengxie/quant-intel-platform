@@ -14,3 +14,5 @@
 - [ ] Run focused regressions, full repository gate and required public CI; commit/PR normally.
 
 Current aliases, production data and unrelated consumers are outside test writes. No source import from the market-data owner and no automatic production activation.
+
+Independent review repair: inspect every destination entry using bounded scandir, reject linked directories/special entries and linked destination ancestors before resolution. Both review regressions observed failing before the fix. Seven guard tests, touched Ruff/ty and diff checks pass in the locked task environment. No Git operations.

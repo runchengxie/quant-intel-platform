@@ -94,3 +94,82 @@ def test_complete_destination_window_retains_legacy_compatibility(tmp_path):
     assert result["manifest_promoted"] is True
     assert len(list((destination / "data").rglob("*.parquet"))) == 2
     assert yaml.safe_load((destination / "manifest.yml").read_text())["totals"]["files"] == 2
+
+
+def test_linked_old_partition_cannot_hide_retained_data(tmp_path):
+    destination, stage = tmp_path / "current", tmp_path / "stage"
+    _dataset(destination, ["20260624"])
+    _dataset(stage, ["20260624"])
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (destination / "data" / "trade_date=20260621").symlink_to(linked, target_is_directory=True)
+    before = _hashes(destination)
+    result = promote_staged_dataset(
+        dataset="limit_step",
+        stage_dir=stage,
+        destination_dir=destination,
+        target_date="20260624",
+        expected_dates=("20260624",),
+        receipt_path=tmp_path / "receipt.json",
+    )
+    assert result["validation_error_code"] == "owner_cumulative_publication_required"
+    assert _hashes(destination) == before
+
+
+def test_empty_directory_traversal_is_bounded(tmp_path, monkeypatch):
+    from a_share_daily import report_dataset_refresh as api
+
+    destination, stage = tmp_path / "current", tmp_path / "stage"
+    _dataset(destination, ["20260624"])
+    _dataset(stage, ["20260624"])
+    for index in range(20):
+        (destination / "data" / f"unexpected-{index}").mkdir()
+    monkeypatch.setattr(api, "_DESTINATION_ENTRY_LIMIT", 10, raising=False)
+    result = promote_staged_dataset(
+        dataset="limit_step",
+        stage_dir=stage,
+        destination_dir=destination,
+        target_date="20260624",
+        expected_dates=("20260624",),
+        receipt_path=tmp_path / "receipt.json",
+    )
+    assert result["validation_error_code"] == "owner_cumulative_publication_required"
+
+
+def test_special_destination_entry_preserves_manifest(tmp_path):
+    import os
+
+    destination, stage = tmp_path / "current", tmp_path / "stage"
+    _dataset(destination, ["20260624"])
+    _dataset(stage, ["20260624"])
+    before = (destination / "manifest.yml").read_bytes()
+    os.mkfifo(destination / "data" / "unexpected")
+    result = promote_staged_dataset(
+        dataset="limit_step",
+        stage_dir=stage,
+        destination_dir=destination,
+        target_date="20260624",
+        expected_dates=("20260624",),
+        receipt_path=tmp_path / "receipt.json",
+    )
+    assert result["validation_error_code"] == "owner_cumulative_publication_required"
+    assert (destination / "manifest.yml").read_bytes() == before
+
+
+def test_destination_link_is_rejected_before_resolving(tmp_path):
+    destination, stage = tmp_path / "current", tmp_path / "stage"
+    _dataset(destination, ["20260624"])
+    _dataset(stage, ["20260624"])
+    link = tmp_path / "current-link"
+    link.symlink_to(destination, target_is_directory=True)
+    before = _hashes(destination)
+    result = promote_staged_dataset(
+        dataset="limit_step",
+        stage_dir=stage,
+        destination_dir=link,
+        target_date="20260624",
+        expected_dates=("20260624",),
+        receipt_path=tmp_path / "receipt.json",
+    )
+    assert result["validation_error_code"] == "owner_cumulative_publication_required"
+    assert _hashes(destination) == before

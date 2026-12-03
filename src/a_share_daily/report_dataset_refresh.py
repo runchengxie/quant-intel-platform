@@ -8,7 +8,7 @@ import json
 import os
 import shutil
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -384,18 +384,42 @@ def _promote_negative_manifest(
     receipt["manifest_promoted"] = True
 
 
+_DESTINATION_ENTRY_LIMIT = 20_000
+
+
+def _destination_files(data: Path) -> Iterator[Path]:
+    """Inspect every entry without following linked directories."""
+    if data.is_symlink() or (data.exists() and not data.is_dir()):
+        raise PromotionValidationError(
+            "owner_cumulative_publication_required", "Owner publication requires physical data"
+        )
+    pending = [data] if data.exists() else []
+    count = 0
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                count += 1
+                if count > _DESTINATION_ENTRY_LIMIT or entry.is_symlink():
+                    raise PromotionValidationError(
+                        "owner_cumulative_publication_required", "Unsafe or oversized destination"
+                    )
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+                elif entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path)
+                else:
+                    raise PromotionValidationError(
+                        "owner_cumulative_publication_required", "Special destination entry"
+                    )
+
+
 def _require_complete_destination_window(
     destination_dir: Path, dates: Sequence[str], *, positive_target: bool
 ) -> None:
     """Legacy promotion cannot replace metadata for retained owner partitions."""
-    data = destination_dir / "data"
     allowed = {_partition_path(destination_dir, date) for date in dates}
-    if data.is_symlink():
-        raise PromotionValidationError(
-            "owner_cumulative_publication_required", "Owner publication is required for linked data"
-        )
-    for index, path in enumerate(data.rglob("*.parquet"), start=1):
-        if index > 20_000 or path.is_symlink() or not positive_target or path not in allowed:
+    for path in _destination_files(destination_dir / "data"):
+        if not positive_target or path not in allowed:
             raise PromotionValidationError(
                 "owner_cumulative_publication_required",
                 "Retained partitions require owner-controlled cumulative publication; "
@@ -533,6 +557,11 @@ def promote_staged_dataset(
         if not expected_dates or expected_dates[-1] != target_date:
             raise PromotionValidationError(
                 "effective_window_invalid", "effective trading window must end on target_date"
+            )
+        if destination_dir.absolute() != destination_dir.resolve():
+            raise PromotionValidationError(
+                "owner_cumulative_publication_required",
+                "Linked destinations require owner publication",
             )
         stage_dir = stage_dir.resolve()
         destination_dir = destination_dir.resolve()
