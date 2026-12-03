@@ -67,3 +67,11 @@ to configure the sender scope, preserve existing state and historical receipt
 roots, and validate the provider and consumer revisions together before enabling
 real transport. Do not activate or retry a historical hold merely because this
 source version has merged.
+
+## Cumulative report-data promotion
+
+The legacy report-side dataset promoter accepts only a complete destination window. If older partitions would be retained outside the staged replacement, it returns `owner_cumulative_publication_required` before changing any data or manifest. A negative refresh over retained data also preserves the last-known-good manifest and records the failure in the refresh receipt.
+
+Use the data owner's cumulative-candidate interface for isolated preparation. Candidate creation does not authorize publication, current-alias migration or formal historical research. Do not bypass this guard by deleting older partitions or removing their manifest. A production adoption requires the owner publication and rollback path to be validated separately.
+
+The guard inspects at most 20,000 destination entries, counting directories and files. Linked destinations, linked partition directories, special files and unexpected retained files require owner publication and are rejected before replacement.
