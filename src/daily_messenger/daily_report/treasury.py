@@ -9,6 +9,8 @@ from datetime import date, datetime, timedelta
 
 import requests
 
+from daily_messenger.source_acquisition import acquisition_request
+
 from .treasury_calendar import expected_observation_date
 
 TREASURY_URL = (
@@ -36,17 +38,23 @@ def _rows(csv_text: str) -> dict[date, dict[str, float]]:
     return result
 
 
+def _fetch_csv(market_date: date) -> dict[date, dict[str, float]]:
+    with acquisition_request("treasury_csv") as evidence:
+        response = requests.get(source_url(market_date), timeout=45)
+        evidence.response(response)
+        response.raise_for_status()
+        observations = _rows(response.text)
+        evidence.observations([day.isoformat() for day in observations])
+        return observations
+
+
 def fetch_treasury_yield_observations(market_date: date) -> dict[str, dict[str, float]] | None:
     """Return same-day levels and prior-observation moves from one official curve fetch."""
     prior_date = expected_observation_date(market_date - timedelta(days=1))
     try:
-        response = requests.get(source_url(market_date), timeout=45)
-        response.raise_for_status()
-        observations = _rows(response.text)
+        observations = _fetch_csv(market_date)
         if prior_date.month != market_date.month or prior_date.year != market_date.year:
-            previous = requests.get(source_url(prior_date), timeout=45)
-            previous.raise_for_status()
-            observations.update(_rows(previous.text))
+            observations.update(_fetch_csv(prior_date))
     except (requests.RequestException, csv.Error):
         return None
     if market_date not in observations:
