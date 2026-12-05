@@ -10,7 +10,7 @@ import os
 import re
 import stat
 import sys
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from datetime import UTC, date, datetime
@@ -26,6 +26,7 @@ ATTEMPT_SCHEMA = "market_intel.source_acquisition_attempt.v1"
 MAX_BODY_BYTES = 2 * 1024 * 1024
 MAX_RECORD_BYTES = 16 * 1024
 MAX_REQUESTS = 64
+MAX_GENERATED_REPORT_BYTES = 2 * 1024 * 1024
 ENDPOINTS = {"treasury_csv": "treasury", "fred_authenticated": "fred", "fred_public_csv": "fred"}
 SERIES = frozenset({"DGS2", "DGS5", "DGS10", "DGS30", "CPIAUCNS", "PCEPI", "UNRATE", "PAYEMS"})
 _ACTIVE: ContextVar[Attempt | None] = ContextVar("source_acquisition", default=None)
@@ -118,6 +119,7 @@ class Attempt:
             "started_at": _now(),
         }
         self.complete = True
+        self.generated_report: dict[str, str] | None = None
         self.count = 0
         root_fd = _root(root)
         try:
@@ -168,6 +170,11 @@ class Attempt:
                     "completed_at": _now(),
                     "outcome": outcome,
                     "evidence_complete": self.complete,
+                    **(
+                        {"generated_report": self.generated_report}
+                        if outcome == "succeeded" and self.generated_report is not None
+                        else {}
+                    ),
                 },
             )
         finally:
@@ -255,6 +262,52 @@ class RequestEvidence:
         elif isinstance(error, requests.RequestException):
             category = "network_error"
         self.metadata["failure_category"] = category
+
+
+def _generated_report_link(path: Path, expected: bytes, report_date: str) -> dict[str, str]:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as source:
+        details = os.fstat(source.fileno())
+        if (
+            not stat.S_ISREG(details.st_mode)
+            or details.st_nlink != 1
+            or details.st_size > MAX_GENERATED_REPORT_BYTES
+        ):
+            raise ValueError("invalid generated report file")
+        body = source.read(MAX_GENERATED_REPORT_BYTES + 1)
+    if len(body) > MAX_GENERATED_REPORT_BYTES or body != expected:
+        raise ValueError("generated report bytes differ")
+    payload = json.loads(body)
+    if not isinstance(payload, dict):
+        raise ValueError("invalid generated report identity")
+    run_id, content_hash = payload.get("run_id"), payload.get("content_hash")
+    if (
+        run_id != f"daily-{report_date}"
+        or not isinstance(content_hash, str)
+        or re.fullmatch(r"[0-9a-f]{64}", content_hash) is None
+    ):
+        raise ValueError("invalid generated report identity")
+    return {
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "content_hash": content_hash,
+        "run_id": run_id,
+    }
+
+
+def record_generated_report(path: Path, *, expected_bytes: bytes | Callable[[], bytes]) -> None:
+    """Bind only a successful invocation's exact output; evidence failure stays private."""
+    attempt = _ACTIVE.get()
+    if attempt is None:
+        return
+    try:
+        expected = expected_bytes if isinstance(expected_bytes, bytes) else expected_bytes()
+        attempt.generated_report = _generated_report_link(
+            path, expected, attempt.identity["report_date"]
+        )
+    except Exception:
+        attempt.generated_report = None
+        attempt.complete = False
+        _warning()
 
 
 @contextmanager

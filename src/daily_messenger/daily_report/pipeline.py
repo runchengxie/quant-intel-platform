@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from daily_messenger.source_acquisition import acquisition_attempt
+from daily_messenger.source_acquisition import acquisition_attempt, record_generated_report
 
 from .btc_spot import fetch_btc_spot_facts
 from .cross_asset import fetch_cross_asset_facts
@@ -20,7 +20,7 @@ from .index_quotes import fetch_index_facts
 from .macro import fetch_us_macro_facts
 from .models import DailyReport, MarketFact, ReportSection
 from .reviewed_research import ReviewedResearch, load_reviewed_research
-from .serialization import content_digest, write_json
+from .serialization import content_digest, dumps_json, write_json
 
 
 @dataclass(frozen=True)
@@ -283,6 +283,9 @@ def _assemble_daily_report(
     digest = content_digest(report.to_dict())
     report = replace(report, content_hash=digest)
     write_json(output_path / "daily_report.json", report)
+    record_generated_report(
+        output_path / "daily_report.json", expected_bytes=lambda: dumps_json(report).encode("utf-8")
+    )
     return report
 
 
