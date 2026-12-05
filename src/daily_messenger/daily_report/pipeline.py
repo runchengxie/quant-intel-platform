@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from daily_messenger.source_acquisition import acquisition_attempt
 
 from .btc_spot import fetch_btc_spot_facts
 from .cross_asset import fetch_cross_asset_facts
@@ -216,7 +219,7 @@ def _sections_for(
     )
 
 
-def run_daily_report(
+def _assemble_daily_report(
     as_of: datetime,
     output_dir: str | Path,
     *,
@@ -281,6 +284,23 @@ def run_daily_report(
     report = replace(report, content_hash=digest)
     write_json(output_path / "daily_report.json", report)
     return report
+
+
+def run_daily_report(
+    as_of: datetime,
+    output_dir: str | Path,
+    *,
+    provider_config: dict[str, Any] | None = None,
+) -> DailyReport:
+    """Assemble a report while retaining optional acquisition evidence separately."""
+    config = provider_config or {"mode": "live"}
+    configured_root = os.environ.get("DAILY_REPORT_ACQUISITION_ROOT")
+    root = (
+        Path(configured_root) if configured_root and config.get("mode", "live") == "live" else None
+    )
+    report_date = as_of.astimezone(ZoneInfo("America/New_York")).date().isoformat()
+    with acquisition_attempt(root, report_date, output_dir=Path(output_dir)):
+        return _assemble_daily_report(as_of, output_dir, provider_config=provider_config)
 
 
 def shadow_run(
