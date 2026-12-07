@@ -112,6 +112,7 @@ nav:
       - New-machine setup: new-machine-setup.en.md
       - Code-quality audit record: code-quality-audit-findings.en.md
   - Analysis and research:
+      - Twice-daily report exploration: report-improvements-exploration.md
       - A-share factor-signal research archive: a-share-factor-signals.en.md
       - Hotspot composite: hotspot-composite.en.md
       - ETL/report refactor record: refactor-plan-etl-report.en.md
@@ -163,6 +164,7 @@ nav:
           - 新机器配置: new-machine-setup.md
           - 代码质量审计: code-quality-audit-findings.md
       - 分析与研究:
+          - 早晚报改进探索: report-improvements-exploration.zh-CN.md
           - A 股因子信号研究归档: a-share-factor-signals.md
           - 热点复合指标: hotspot-composite.md
           - ETL 与投递重构记录: refactor-plan-etl-report.md
