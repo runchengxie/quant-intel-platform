@@ -70,6 +70,8 @@ Compute endpoints using the relevant calendars, not “tomorrow 09:00” or a fi
 
 Candidate sources are [BLS iCal](https://www.bls.gov/help/hlpiCAL.htm), [BEA releases](https://www.bea.gov/news/schedule/full), [FOMC meetings](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) and the [Fed event calendar](https://www.federalreserve.gov/newsevents/calendar.htm). Meeting dates alone do not prove the time of a statement or press conference. Asian extensions can use [Japan e-Stat](https://www.e-stat.go.jp/en/release-calendar), [BOJ schedules](https://www.boj.or.jp/en/about/calendar) and the [NBS release calendar](https://www.stats.gov.cn/english/PressRelease/ReleaseCalendar/). Each requires parser, freshness and revision fixtures before operational adoption.
 
+A direct unauthenticated research request to the official BLS `.ics` endpoint returned HTTP 403 on 2026-12-07. An independent request to the BEA schedule returned HTTP 200 and schedule content, but neither a production parser nor historical schedule vintages were validated. No credentials were changed, denied request repeated or simulated fallback used; source documentation or HTML availability is not operational feed acceptance.
+
 Earnings can start with issuer-confirmed tracked companies, with [Finnhub](https://finnhub.io/docs/api) treated as a candidate aggregator. Audit its structured session field before reuse. Existing legacy fetchers discard important schedule metadata, can mix simulated fallback entries into their flow, and are not the current daily report's event input. Do not reuse that path as an authoritative calendar without separating simulations and independent provider failures.
 
 ## 5. Add the correct preceding overnight session

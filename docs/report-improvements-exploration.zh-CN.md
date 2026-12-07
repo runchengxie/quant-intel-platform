@@ -70,6 +70,8 @@ Markdown、网页、下载文件、图片和中英文应消费同一份选择结
 
 候选官方来源包括 [BLS 日历订阅](https://www.bls.gov/help/hlpiCAL.htm)、[BEA 公布日程](https://www.bea.gov/news/schedule/full)、[FOMC 会议日历](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm)和[美联储活动日历](https://www.federalreserve.gov/newsevents/calendar.htm)。会议日期本身不足以确定声明或记者会的时间。亚洲可扩展 [日本 e-Stat](https://www.e-stat.go.jp/en/release-calendar)、[日本央行日程](https://www.boj.or.jp/en/about/calendar)和[国家统计局发布日程](https://www.stats.gov.cn/english/PressRelease/ReleaseCalendar/)。每个来源都要验证解析、新鲜度和日程修订。
 
+2026-12-07 对官方 BLS `.ics` 地址的一次无认证研究请求返回 HTTP 403。独立请求 BEA 日程返回 HTTP 200，包含日程内容，但生产解析器和历史日程版本尚未验证。没有更换凭据、重复被拒请求或启用模拟降级；说明页或 HTML 可获取，不等于数据源运行验收通过。
+
 财报可先覆盖已由公司确认的重点观察公司，将 [Finnhub](https://finnhub.io/docs/api)作为候选聚合来源；复用前先核对其结构化时段字段。旧抓取器丢失部分关键日程信息，其流程还可能混入模拟降级数据，并非现行美股日报的事件输入。不能直接拿它当权威日历，需要隔离模拟数据和不同来源的故障。
 
 ## 5. 接入归属于正确交易日的夜盘
