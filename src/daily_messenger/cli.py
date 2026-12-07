@@ -229,6 +229,11 @@ def _add_btc_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 def _add_daily_report_parser(subparsers: argparse._SubParsersAction) -> None:
+    window = subparsers.add_parser(
+        "report-window", help="Calculate a fixed report news window offline"
+    )
+    window.add_argument("--edition-date", required=True, help="Local date in Asia/Shanghai")
+    window.add_argument("--edition", required=True, choices=("morning", "evening"))
     for command, help_text in (
         ("market-facts", "Build normalized market facts"),
         ("market-events", "Build normalized market events"),
@@ -238,6 +243,10 @@ def _add_daily_report_parser(subparsers: argparse._SubParsersAction) -> None:
         parser.add_argument("--date", help="Report cutoff date (YYYY-MM-DD)")
         parser.add_argument("--out", default="out/daily_report", help="Artifact output directory")
         if command == "daily-report":
+            parser.add_argument(
+                "--edition-date",
+                help="Local morning edition date (Asia/Shanghai); freezes news at 06:00",
+            )
             parser.add_argument(
                 "--backfill", action="store_true", help="Clearly marked historical replay"
             )
@@ -473,6 +482,34 @@ def _dispatch_state_panel(args: argparse.Namespace, logger: logging.Logger) -> i
     return _execute_step("state_panel", state_panel.run, state_panel_args, logger)
 
 
+def _daily_report_cutoff(args: argparse.Namespace, now: datetime) -> datetime:
+    from daily_messenger.daily_report.report_time import morning_cutoff
+
+    ny_now = now.astimezone(ZoneInfo("America/New_York"))
+    cutoff = now
+    if getattr(args, "edition_date", None):
+        if getattr(args, "backfill", False):
+            raise ValueError("scheduled edition cannot be a backfill")
+        cutoff = morning_cutoff(args.edition_date, now, args.date)
+    elif getattr(args, "backfill", False):
+        requested = date.fromisoformat(args.date) if args.date else None
+        if requested is None or not 0 < (ny_now.date() - requested).days <= 10:
+            raise ValueError("daily_report_backfill_date_invalid")
+        cutoff = datetime.combine(requested, time(23, 59, 59), tzinfo=ZoneInfo("America/New_York"))
+    elif args.date and args.date != ny_now.date().isoformat():
+        previous_date = ny_now.date() - timedelta(days=1)
+        if (
+            args.date != previous_date.isoformat()
+            or ny_now.time() >= time(9, 30)
+            or not getattr(args, "reviewed_draft", None)
+        ):
+            raise ValueError("daily_report_date_requires_live_sources")
+        cutoff = datetime.combine(
+            previous_date, time(23, 59, 59), tzinfo=ZoneInfo("America/New_York")
+        )
+    return cutoff
+
+
 def _dispatch_daily_report(args: argparse.Namespace, logger: logging.Logger) -> int:
     if getattr(args, "revise_news", None):
         return _dispatch_news_revision(args, logger)
@@ -482,40 +519,16 @@ def _dispatch_daily_report(args: argparse.Namespace, logger: logging.Logger) -> 
     from daily_messenger.daily_report.pipeline import run_daily_report
 
     now = datetime.now(UTC)
-    ny_now = now.astimezone(ZoneInfo("America/New_York"))
-    ny_date = ny_now.date().isoformat()
     reviewed_draft = getattr(args, "reviewed_draft", None)
     reviewed_decisions = getattr(args, "reviewed_decisions", None)
     if bool(reviewed_draft) != bool(reviewed_decisions):
         log(logger, logging.ERROR, "daily_report_review_pair_required")
         return 2
-    cutoff = now
-    if getattr(args, "backfill", False):
-        try:
-            requested = date.fromisoformat(args.date) if args.date else None
-        except ValueError:
-            requested = None
-        if requested is None or not 0 < (ny_now.date() - requested).days <= 10:
-            log(logger, logging.ERROR, "daily_report_backfill_date_invalid")
-            return 2
-        cutoff = datetime.combine(requested, time(23, 59, 59), tzinfo=ZoneInfo("America/New_York"))
-    elif args.date and args.date != ny_date:
-        previous_date = ny_now.date() - timedelta(days=1)
-        if (
-            args.date != previous_date.isoformat()
-            or ny_now.time() >= time(9, 30)
-            or not reviewed_draft
-        ):
-            log(
-                logger,
-                logging.ERROR,
-                "daily_report_date_requires_live_sources",
-                requested=args.date,
-            )
-            return 2
-        cutoff = datetime.combine(
-            previous_date, time(23, 59, 59), tzinfo=ZoneInfo("America/New_York")
-        )
+    try:
+        cutoff = _daily_report_cutoff(args, now)
+    except ValueError as exc:
+        log(logger, logging.ERROR, "daily_report_time_invalid", reason=str(exc))
+        return 2
     report = run_daily_report(
         cutoff,
         Path(args.out),
@@ -524,6 +537,7 @@ def _dispatch_daily_report(args: argparse.Namespace, logger: logging.Logger) -> 
             "backfill": getattr(args, "backfill", False),
             "reviewed_draft": reviewed_draft,
             "reviewed_decisions": reviewed_decisions,
+            "edition_date": getattr(args, "edition_date", None),
         },
     )
     log(logger, logging.INFO, "daily_report_written", run_id=report.run_id, output=args.out)
@@ -628,16 +642,28 @@ def _dispatch_metal_sample(args: argparse.Namespace, logger: logging.Logger) -> 
     return 0
 
 
+def _dispatch_report_window(args: argparse.Namespace, _logger: logging.Logger) -> int:
+    from daily_messenger.daily_report.report_time import edition_window
+
+    try:
+        print(json.dumps(edition_window(date.fromisoformat(args.edition_date), args.edition)))
+    except ValueError:
+        return 2
+    return 0
+
+
 def _dispatch(args: argparse.Namespace, logger: logging.Logger) -> int:
     if getattr(args, "disable_throttle", False):
         os.environ["DM_DISABLE_THROTTLE"] = "1"
 
-    if args.command == "research":
-        return _dispatch_research(args, logger)
-    if args.command == "us-briefing-preview":
-        return _dispatch_us_briefing_preview(args, logger)
-    if args.command == "metal-sample":
-        return _dispatch_metal_sample(args, logger)
+    report_commands = {
+        "report-window": _dispatch_report_window,
+        "research": _dispatch_research,
+        "us-briefing-preview": _dispatch_us_briefing_preview,
+        "metal-sample": _dispatch_metal_sample,
+    }
+    if args.command in report_commands:
+        return report_commands[args.command](args, logger)
 
     if args.command in {"market-facts", "market-events", "daily-report"}:
         return _dispatch_daily_report(args, logger)
@@ -668,7 +694,7 @@ def _dispatch(args: argparse.Namespace, logger: logging.Logger) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    if args.command != "us-briefing-preview" and not (
+    if args.command not in {"us-briefing-preview", "report-window"} and not (
         args.command == "daily-report" and getattr(args, "revise_news", None)
     ):
         _load_runtime_env_files()

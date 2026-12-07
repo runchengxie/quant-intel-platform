@@ -7,12 +7,12 @@
 <!-- cli-help:start -->
 ```text
 $ dm --help
-usage: dm [-h] {run,fetch,score,digest,dashboard,state-panel,btc,style-replica,market-facts,market-events,daily-report,research,metal-sample,us-briefing-preview} ...
+usage: dm [-h] {run,fetch,score,digest,dashboard,state-panel,btc,style-replica,report-window,market-facts,market-events,daily-report,research,metal-sample,us-briefing-preview} ...
 
 Daily Messenger CLI
 
 positional arguments:
-  {run,fetch,score,digest,dashboard,state-panel,btc,style-replica,market-facts,market-events,daily-report,research,metal-sample,us-briefing-preview}
+  {run,fetch,score,digest,dashboard,state-panel,btc,style-replica,report-window,market-facts,market-events,daily-report,research,metal-sample,us-briefing-preview}
     run                 Run ETL, scoring, and digest sequentially
     fetch               Run ETL only
     score               Run scoring only
@@ -21,6 +21,7 @@ positional arguments:
     state-panel         Build dashboard market-state panel from public sources
     btc                 BTC monitoring helpers
     style-replica       Generate the internal-only legacy StyleReplica report
+    report-window       Calculate a fixed report news window offline
     market-facts        Build normalized market facts
     market-events       Build normalized market events
     daily-report        Build validated market daily report

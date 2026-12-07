@@ -183,9 +183,16 @@ class DailyReport:
     quality_summary: dict[str, Any] = field(default_factory=dict)
     source_status: dict[str, Any] = field(default_factory=dict)
     content_hash: str | None = None
+    time_contract: dict[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        if self.time_contract is not None:
+            from .report_time import validate_time_contract
+
+            validate_time_contract(self.time_contract)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "schema_version": self.schema_version,
             "as_of": self.as_of,
             "generated_at": self.generated_at,
@@ -199,6 +206,9 @@ class DailyReport:
             "source_status": self.source_status,
             "content_hash": self.content_hash,
         }
+        if self.time_contract is not None:
+            result["time_contract"] = dict(self.time_contract)
+        return result
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> DailyReport:
@@ -235,4 +245,5 @@ class DailyReport:
             quality_summary=values.get("quality_summary", {}),
             source_status=values.get("source_status", {}),
             content_hash=values.get("content_hash"),
+            time_contract=values.get("time_contract"),
         )

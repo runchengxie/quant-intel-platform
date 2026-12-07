@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date
-from zoneinfo import ZoneInfo
 
 from daily_messenger.daily_report.asia_news_contract import (
     MARKET_ZONES,
@@ -16,8 +15,10 @@ from daily_messenger.daily_report.asia_news_contract import (
     validate_asia_candidate,
 )
 from daily_messenger.daily_report.asia_news_review import _record, validate_asia_review
+from daily_messenger.daily_report.report_time import validate_time_contract
 
 SCHEMA = "market_intel.asia_news_public.v1"
+FIXED_SCHEMA = "market_intel.asia_news_public.v2"
 HASH = re.compile(r"[a-f0-9]{64}")
 PRIVATE = re.compile(
     r"/home/|/Users/|\b(?:sk-|ghp_|github_pat_)[\w-]{8,}|\bBearer\s+\S+|(?:api_key|password|secret|token)\s*[:=]",
@@ -99,13 +100,14 @@ def build_public_asia_news(
     report_date: str,
     generated_at: str,
     report_sha256: str,
+    time_contract: dict[str, str] | None = None,
 ) -> dict:
     """No private receipt or raw body escapes this projection."""
     if date.fromisoformat(report_date).isoformat() != report_date or not HASH.fullmatch(
         report_sha256
     ):
         raise ValueError("invalid report identity")
-    cutoff = aware_timestamp(f"{report_date}T19:00:00+08:00")
+    cutoff = _news_cutoff(time_contract, report_date)
     generated = aware_timestamp(generated_at)
     if generated < cutoff:
         raise ValueError("generation precedes news cutoff")
@@ -154,7 +156,7 @@ def build_public_asia_news(
         documents[key] = item
         markets[item["market"]].append(item)
     payload = {
-        "schema_version": SCHEMA,
+        "schema_version": FIXED_SCHEMA if time_contract is not None else SCHEMA,
         "publication": "public",
         "report_id": f"{report_date}-evening",
         "date": report_date,
@@ -164,10 +166,41 @@ def build_public_asia_news(
         "report_sha256": report_sha256,
         "status": "reviewed" if documents else "missing",
         "markets": markets,
+        **(
+            {"time_contract": _evening_window(time_contract, report_date)}
+            if time_contract is not None
+            else {}
+        ),
     }
     payload["content_sha256"] = digest(payload)
     validate_public_asia_news(payload, report_id=payload["report_id"], report_sha256=report_sha256)
     return payload
+
+
+def _evening_window(value: object, report_date: str) -> dict[str, str]:
+    window = validate_time_contract(value)
+    if window["edition"] != "evening" or window["edition_date"] != report_date:
+        raise ValueError("evening news edition mismatch")
+    if any(key.startswith("us_") for key in window):
+        raise ValueError("evening news does not establish US market data coverage")
+    return window
+
+
+def _news_cutoff(time_contract: object, report_date: str):
+    value = (
+        f"{report_date}T19:00:00+08:00"
+        if time_contract is None
+        else _evening_window(time_contract, report_date)["news_cutoff_at"]
+    )
+    return aware_timestamp(value)
+
+
+def _envelope_fields(payload: dict) -> frozenset[str]:
+    return (
+        PUBLIC_FIELDS | {"time_contract"}
+        if payload.get("schema_version") == FIXED_SCHEMA
+        else PUBLIC_FIELDS
+    )
 
 
 def _validate_item(item: object, market: str, cutoff) -> None:
@@ -211,14 +244,14 @@ def _validate_item(item: object, market: str, cutoff) -> None:
 
 def validate_public_asia_news(payload: dict, *, report_id: str, report_sha256: str) -> None:
     """Recheck public identity/integrity. This is not an independent fact review."""
-    if not isinstance(payload, dict) or set(payload) != PUBLIC_FIELDS:
+    if not isinstance(payload, dict) or set(payload) != _envelope_fields(payload):
         raise ValueError("unknown or missing public news fields")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}-evening", report_id) or not HASH.fullmatch(
         report_sha256
     ):
         raise ValueError("invalid news report ID")
     if (
-        payload.get("schema_version") != SCHEMA
+        payload.get("schema_version") not in {SCHEMA, FIXED_SCHEMA}
         or payload.get("publication") != "public"
         or payload.get("report_id") != report_id
         or payload.get("date") != report_id[:10]
@@ -231,9 +264,14 @@ def validate_public_asia_news(payload: dict, *, report_id: str, report_sha256: s
     ):
         raise ValueError("public news content hash mismatch")
     cutoff = aware_timestamp(required_text(payload, "cutoff"))
+    window = (
+        _evening_window(payload["time_contract"], report_id[:10])
+        if payload["schema_version"] == FIXED_SCHEMA
+        else None
+    )
+    expected_cutoff = _news_cutoff(window, report_id[:10])
     if (
-        cutoff.astimezone(ZoneInfo("Asia/Shanghai")).isoformat()
-        != f"{report_id[:10]}T19:00:00+08:00"
+        cutoff != expected_cutoff
         or aware_timestamp(required_text(payload, "generated_at")) < cutoff
     ):
         raise ValueError("invalid public news cutoff")
@@ -263,7 +301,7 @@ def validate_public_asia_news(payload: dict, *, report_id: str, report_sha256: s
 def public_asia_projection(payload: dict, *, report_id: str, report_sha256: str) -> dict:
     """Copy only allowlisted, fully validated public fields at write boundaries."""
     validate_public_asia_news(payload, report_id=report_id, report_sha256=report_sha256)
-    projected = {key: payload[key] for key in PUBLIC_FIELDS}
+    projected = {key: payload[key] for key in _envelope_fields(payload)}
     projected["markets"] = {
         market: [{key: item[key] for key in ITEM_FIELDS} for item in items]
         for market, items in payload["markets"].items()
