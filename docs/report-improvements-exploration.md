@@ -118,7 +118,7 @@ These are candidate implementation packages, not commitments that they are deplo
 
 Package B's normalization fixtures and C's source-parser research can proceed alongside A; overnight source/rights verification can proceed independently. Deploy changes only after the provider and consumer contracts are accepted. No extra message, production shadow run or new scheduler is needed to complete this exploration.
 
-<details>
+<details markdown="1">
 <summary>Source inspection and verification record</summary>
 
 - [Fixed windows and official-close scope](https://github.com/runchengxie/quant-intel-platform/blob/b92f04994f5ed5933671da73016cef63bf022732/src/daily_messenger/daily_report/report_time.py): existing cutoff classification is not cross-edition novelty detection.

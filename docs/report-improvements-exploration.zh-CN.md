@@ -118,7 +118,7 @@ Markdown、网页、下载文件、图片和中英文应消费同一份选择结
 
 B 的归一化样例、C 的来源解析研究可以与 A 同时进行；夜盘来源和权限验证也可独立推进。Deploy 在 provider 与 consumer 契约通过后再调整。本轮探索不需要新增消息、生产影子任务或调度器。
 
-<details>
+<details markdown="1">
 <summary>源码核对与验证记录</summary>
 
 - [固定窗口及官方收盘口径](https://github.com/runchengxie/quant-intel-platform/blob/b92f04994f5ed5933671da73016cef63bf022732/src/daily_messenger/daily_report/report_time.py)：已有截止时间分类不等于跨报告的新增事件识别。
