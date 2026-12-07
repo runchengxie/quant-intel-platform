@@ -287,6 +287,10 @@ def _assemble_daily_report(
         if config.get("edition_date")
         else None,
     )
+    if mode == "live" or config.get("edition_date"):
+        from .followup_integration import prepare_followup
+
+        report = replace(report, report_followup=prepare_followup(report, config))
     digest = content_digest(report.to_dict())
     report = replace(report, content_hash=digest)
     write_json(output_path / "daily_report.json", report)

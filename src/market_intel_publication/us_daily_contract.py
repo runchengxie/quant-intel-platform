@@ -560,6 +560,9 @@ def _validate_report_shapes(payload: dict[str, Any]) -> None:
         rows = payload.get(key, [])
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise ValueError(f"daily report {key} must contain objects")
+    from daily_messenger.daily_report.followup_integration import validate_us_followup
+
+    validate_us_followup(payload)
 
 
 def _read(path: Path, *, content: bytes | None = None) -> dict[str, Any]:
@@ -635,20 +638,20 @@ def _select(row: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
     return {name: row[name] for name in names if name in row}
 
 
-def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
-    time_contract = validate_us_report_time(payload)
-    facts = [
-        _select(fact, PUBLIC_FACT_FIELDS)
-        for fact in payload["facts"]
-        if fact.get("id") in FACT_LABELS or EQUITY_ID.fullmatch(str(fact.get("id")))
-    ]
-    claims = [_select(claim, PUBLIC_CLAIM_FIELDS) for claim in payload["claims"]]
+def _public_events(payload: dict, claims: list, followup: dict | None) -> list:
     evidence_ids = {item for claim in claims for item in claim.get("evidence_ids", [])}
+    if followup is not None:
+        evidence_ids.update(
+            key
+            for point in followup["watchpoints"]
+            if point["origin_report_id"] == payload["run_id"]
+            for key in point["evidence_ids"]
+        )
     mover_evidence_ids = {
         row["evidence_id"]
         for row in payload.get("source_status", {}).get("equities", {}).get("reviewed_movers", [])
     }
-    events = [
+    return [
         _select(
             event,
             PUBLIC_EVENT_FIELDS
@@ -661,6 +664,8 @@ def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[s
                 "usage",
             )
             if payload["schema_version"] == "1.1"
+            else PUBLIC_EVENT_FIELDS + ("source_time",)
+            if followup is not None
             else PUBLIC_EVENT_FIELDS
             if event.get("id") in mover_evidence_ids
             else ("id",),
@@ -668,6 +673,20 @@ def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[s
         for event in payload.get("events", [])
         if event.get("id") in evidence_ids
     ]
+
+
+def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
+    time_contract = validate_us_report_time(payload)
+    from daily_messenger.daily_report.followup_integration import validate_us_followup
+
+    followup = validate_us_followup(payload)
+    facts = [
+        _select(fact, PUBLIC_FACT_FIELDS)
+        for fact in payload["facts"]
+        if fact.get("id") in FACT_LABELS or EQUITY_ID.fullmatch(str(fact.get("id")))
+    ]
+    claims = [_select(claim, PUBLIC_CLAIM_FIELDS) for claim in payload["claims"]]
+    events = _public_events(payload, claims, followup)
     result = {
         "schema_version": payload["schema_version"],
         "publication": "public",
@@ -734,6 +753,9 @@ def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[s
             ]
     if time_contract is not None:
         result["time_contract"] = time_contract
+    if followup is not None:
+        result["report_followup"] = followup
+        validate_us_followup(result)
     return result
 
 

@@ -141,6 +141,9 @@ def revise_news(
     result["missing_sources"] = [
         name for name in result.get("missing_sources", []) if name != "research"
     ]
+    from .followup_integration import refresh_followup_metadata
+
+    refresh_followup_metadata(result)
     result["content_hash"] = content_digest(result)
     serialized = dumps_json(result)
     from market_intel_publication.us_news_contract import (

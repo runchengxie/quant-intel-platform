@@ -79,6 +79,8 @@ class RefreshRequest:
     timeout_seconds: float = 180
     reviewed_asia_news: Path | None = None
     fixed_news_windows: bool = False
+    followup_baseline: Path | None = None
+    followup_review: Path | None = None
 
 
 def read_object(path: Path, label: str) -> dict:
@@ -284,10 +286,13 @@ def public_markdown(
             + "\n".join(render_time_contract(time_contract, locale="zh-CN"))
             + "\n"
         )
-    return (
+    result = (
         f"# {title}（{date}）\n\n生成时间: {timestamp}\n数据日期: {date}\n"
         f"报告生成方式: {generation_mode}\n\n{window_text}{notice}\n\n{text.strip()}\n"
     )
+    if PRIVATE_TEXT.search(result):
+        raise ValueError("Public report contains private followup text")
+    return result
 
 
 def publish_batch(
@@ -359,6 +364,9 @@ def refresh_reports(request: RefreshRequest) -> Path:
         raise ValueError(
             "generation mode must be backfill or scheduled and timeout must be positive"
         )
+    from .public_followup import validate_followup_request
+
+    validate_followup_request(request)
     validate_paths(owner_cli, data_root, snapshot_root, output_dir)
     data_root, snapshot_root, output_dir = (
         data_root.resolve(),
@@ -383,9 +391,10 @@ def refresh_reports(request: RefreshRequest) -> Path:
         owner_cli.resolve(), stage, env, date.replace("-", ""), time.monotonic() + timeout_seconds
     )
     renderers = {"evening": evening_markdown, "morning": morning_markdown}
+    raw_texts = {name: renderers[name](run) for name in kinds}
     texts = {
         name: public_markdown(
-            renderers[name](run), date, name, generation_mode, time_contract=windows.get(name)
+            raw_texts[name], date, name, generation_mode, time_contract=windows.get(name)
         )
         for name in kinds
     }
@@ -417,6 +426,9 @@ def refresh_reports(request: RefreshRequest) -> Path:
             if version == "market_intel.asia_news_review_bundle.v2"
             else None,
         )
+    from .public_followup import attach_asia_followup
+
+    attach_asia_followup(request, stage, texts, raw_texts, news)
     return publish_batch(output_dir, stage, texts, date, asia_news=news)
 
 
@@ -456,6 +468,8 @@ def main() -> None:
         type=Path,
         help="Optional private exact-review bundle; never fetches or approves news",
     )
+    parser.add_argument("--followup-baseline", type=Path, help="Explicit prior followup artifact")
+    parser.add_argument("--followup-review", type=Path, help="Evidence-bound watchpoint directives")
     parser.add_argument(
         "--timeout-seconds", type=float, default=180, help="Total owner CLI batch budget"
     )
@@ -473,6 +487,8 @@ def main() -> None:
                 timeout_seconds=args.timeout_seconds,
                 reviewed_asia_news=args.reviewed_asia_news,
                 fixed_news_windows=args.fixed_news_windows,
+                followup_baseline=args.followup_baseline,
+                followup_review=args.followup_review,
             )
         )
     except (OSError, ValueError) as exc:

@@ -252,6 +252,8 @@ def _add_daily_report_parser(subparsers: argparse._SubParsersAction) -> None:
             )
             parser.add_argument("--reviewed-draft", help="Private original web-research draft")
             parser.add_argument("--reviewed-decisions", help="Private source-audit decisions")
+            parser.add_argument("--followup-baseline", help="Explicit prior followup artifact")
+            parser.add_argument("--followup-review", help="Evidence-bound watchpoint directives")
             parser.add_argument(
                 "--revise-news",
                 metavar="INPUT_REPORT",
@@ -538,6 +540,8 @@ def _dispatch_daily_report(args: argparse.Namespace, logger: logging.Logger) -> 
             "reviewed_draft": reviewed_draft,
             "reviewed_decisions": reviewed_decisions,
             "edition_date": getattr(args, "edition_date", None),
+            "followup_baseline": getattr(args, "followup_baseline", None),
+            "followup_review": getattr(args, "followup_review", None),
         },
     )
     log(logger, logging.INFO, "daily_report_written", run_id=report.run_id, output=args.out)

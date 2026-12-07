@@ -13,6 +13,8 @@ import operator
 import re
 from datetime import datetime
 
+from daily_messenger.daily_report.followup_locale import LABELS as FOLLOWUP_LABELS
+
 from .generate_daily_summary import report_generated_at
 
 METRICS = {
@@ -38,6 +40,8 @@ def evidence_for(reports: list[dict]) -> list[dict]:
     evidence = []
     for row in reports:
         for si, section in enumerate(row.get("sections", [])):
+            if section.get("title") in {labels["title"] for labels in FOLLOWUP_LABELS.values()}:
+                continue
             for pi, paragraph in enumerate(section.get("paragraphs", [])):
                 if not isinstance(paragraph, str) or not paragraph.strip():
                     continue

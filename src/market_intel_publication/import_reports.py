@@ -25,6 +25,9 @@ from .sync_public_snapshot import (
 
 
 def parse_markdown(text: str, date: str, kind: str) -> dict:
+    from daily_messenger.daily_report.followup_markdown import read_followup_markdown
+
+    read_followup_markdown(text, f"{date}-{kind}")
     datetime.strptime(date, "%Y-%m-%d")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or kind not in ("morning", "evening"):
         raise ValueError("invalid report identity")
@@ -34,6 +37,8 @@ def parse_markdown(text: str, date: str, kind: str) -> dict:
     for line in text.splitlines():
         line = line.strip()
         if not line:
+            continue
+        if line.startswith(("<!-- report-followup:", "<!-- report-followup-evidence:")):
             continue
         if line.startswith("# ") and not title:
             title = line[2:].strip()

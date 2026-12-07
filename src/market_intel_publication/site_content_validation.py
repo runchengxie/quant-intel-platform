@@ -117,6 +117,9 @@ def _asia(public: Path, allowed: set[str]) -> list[dict]:
             raise ValueError("invalid Asia report path")
         identities.append(row["id"])
         markdown = contract.source_file(public / contract.safe_path(row["source_url"]), public)
+        from daily_messenger.daily_report.followup_markdown import read_followup_markdown
+
+        read_followup_markdown(markdown.decode("utf-8"), row["id"])
         allowed.add(row["source_url"])
         news = f"data/asia_news/{row['id']}.json"
         if (public / news).exists():
@@ -185,6 +188,7 @@ def validate_public_us_daily(row: dict) -> None:
                 "quality_summary",
                 "source_status",
                 "time_contract",
+                "report_followup",
             }
         }
     )

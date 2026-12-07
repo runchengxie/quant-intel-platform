@@ -177,6 +177,13 @@ def render_markdown(report: DailyReport, *, locale: str | None = None) -> str:
         evidence_id: claim for claim in report.claims for evidence_id in claim.evidence_ids
     }
     lines.extend(_contract_times(report, copy, normalized_locale))
+    if report.report_followup is not None:
+        from .followup import render_followup
+
+        context_lines = render_followup(
+            report.report_followup, locale=normalized_locale, markdown=True
+        )
+        lines.extend([f"## {context_lines[0]}", "", *context_lines[1:], ""])
     events_by_id = {event.id: event for event in report.events}
     lines.extend(_revision_times(report, copy))
     facts_by_id = {fact.id: fact for fact in report.facts}

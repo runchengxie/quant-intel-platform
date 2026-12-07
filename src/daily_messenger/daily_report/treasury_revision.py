@@ -61,6 +61,9 @@ def refresh_treasury_reference(
     }
     result["source_status"]["rates"]["reference_rechecked_at"] = revised_at.isoformat()
     result["generated_at"] = revised_at.isoformat()
+    from .followup_integration import refresh_followup_metadata
+
+    refresh_followup_metadata(result)
     result["content_hash"] = content_digest(result)
     serialized = dumps_json(result)
     publication = {
