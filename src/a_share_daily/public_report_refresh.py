@@ -78,6 +78,7 @@ class RefreshRequest:
     generation_mode: str = "backfill"
     timeout_seconds: float = 180
     reviewed_asia_news: Path | None = None
+    fixed_news_windows: bool = False
 
 
 def read_object(path: Path, label: str) -> dict:
@@ -245,7 +246,14 @@ def morning_markdown(run: OwnerRun) -> str:
     return rendered.read_text(encoding="utf-8")
 
 
-def public_markdown(text: str, date: str, kind: str, generation_mode: str) -> str:
+def public_markdown(
+    text: str,
+    date: str,
+    kind: str,
+    generation_mode: str,
+    *,
+    time_contract: dict[str, str] | None = None,
+) -> str:
     if PRIVATE_TEXT.search(text):
         raise ValueError(
             "owner Markdown contains private paths, chat identifiers or credential-like text"
@@ -265,9 +273,20 @@ def public_markdown(text: str, date: str, kind: str, generation_mode: str) -> st
         notice = "本报告为历史数据补发，生成时间是本次重建时间，不代表当时已发布。"
     if kind == "morning":
         notice += "新闻输入已禁用，新闻栏目缺项；跨市场事实使用目标日期快照。"
+    window_text = ""
+    if time_contract is not None:
+        from daily_messenger.daily_report.render import render_time_contract
+
+        if time_contract.get("edition_date") != date or time_contract.get("edition") != kind:
+            raise ValueError("public report edition mismatch")
+        window_text = (
+            f"<!-- report-time-contract: {json.dumps(time_contract, sort_keys=True)} -->\n"
+            + "\n".join(render_time_contract(time_contract, locale="zh-CN"))
+            + "\n"
+        )
     return (
         f"# {title}（{date}）\n\n生成时间: {timestamp}\n数据日期: {date}\n"
-        f"报告生成方式: {generation_mode}\n\n{notice}\n\n{text.strip()}\n"
+        f"报告生成方式: {generation_mode}\n\n{window_text}{notice}\n\n{text.strip()}\n"
     )
 
 
@@ -347,6 +366,7 @@ def refresh_reports(request: RefreshRequest) -> Path:
         output_dir.resolve(),
     )
     kinds = ("evening", "morning") if kind == "both" else (kind,)
+    windows = _refresh_windows(request, kinds)
     if "morning" in kinds:
         validate_morning_inputs(data_root, snapshot_root, date)
     private_root = output_dir / ".private-batches"
@@ -364,24 +384,57 @@ def refresh_reports(request: RefreshRequest) -> Path:
     )
     renderers = {"evening": evening_markdown, "morning": morning_markdown}
     texts = {
-        name: public_markdown(renderers[name](run), date, name, generation_mode) for name in kinds
+        name: public_markdown(
+            renderers[name](run), date, name, generation_mode, time_contract=windows.get(name)
+        )
+        for name in kinds
     }
     news = None
     if request.reviewed_asia_news is not None:
         if "evening" not in texts:
             raise ValueError("Asia news requires an evening report")
         bundle = read_object(request.reviewed_asia_news, "reviewed Asia news bundle")
-        if bundle.get(
-            "schema_version"
-        ) != "market_intel.asia_news_review_bundle.v1" or not isinstance(bundle.get("items"), list):
+        version = bundle.get("schema_version")
+        if windows and version != "market_intel.asia_news_review_bundle.v2":
+            raise ValueError("fixed-window report requires a fixed-window reviewed news bundle")
+        if version not in {
+            "market_intel.asia_news_review_bundle.v1",
+            "market_intel.asia_news_review_bundle.v2",
+        } or not isinstance(bundle.get("items"), list):
             raise ValueError("invalid reviewed Asia news bundle")
+        if version == "market_intel.asia_news_review_bundle.v2" and not isinstance(
+            bundle.get("time_contract"), dict
+        ):
+            raise ValueError("fixed-window news bundle requires time contract")
+        if windows and bundle["time_contract"] != windows["evening"]:
+            raise ValueError("reviewed news and report windows disagree")
         news = build_public_asia_news(
             bundle["items"],
             report_date=date,
             generated_at=datetime.now(CHINA_TZ).isoformat(),
             report_sha256=hashlib.sha256(texts["evening"].encode()).hexdigest(),
+            time_contract=bundle.get("time_contract")
+            if version == "market_intel.asia_news_review_bundle.v2"
+            else None,
         )
     return publish_batch(output_dir, stage, texts, date, asia_news=news)
+
+
+def _refresh_windows(request: RefreshRequest, kinds: tuple[str, ...]) -> dict[str, dict[str, str]]:
+    from daily_messenger.daily_report.report_time import edition_window
+
+    if not request.fixed_news_windows:
+        return {}
+    if request.generation_mode != "scheduled":
+        raise ValueError("fixed news windows require scheduled generation")
+    day = datetime.strptime(request.date, "%Y-%m-%d").date()
+    windows = {kind: edition_window(day, kind) for kind in kinds}
+    if any(
+        datetime.now(CHINA_TZ) < datetime.fromisoformat(w["news_cutoff_at"])
+        for w in windows.values()
+    ):
+        raise ValueError("report generation precedes news cutoff")
+    return windows
 
 
 def main() -> None:
@@ -393,6 +446,11 @@ def main() -> None:
     parser.add_argument("--date", required=True, help="Explicit target data date YYYY-MM-DD")
     parser.add_argument("--kind", choices=("evening", "morning", "both"), default="evening")
     parser.add_argument("--generation-mode", choices=("scheduled", "backfill"), default="backfill")
+    parser.add_argument(
+        "--fixed-news-windows",
+        action="store_true",
+        help="Use versioned 06:00/18:00 edition windows for scheduled reports",
+    )
     parser.add_argument(
         "--reviewed-asia-news",
         type=Path,
@@ -414,6 +472,7 @@ def main() -> None:
                 generation_mode=args.generation_mode,
                 timeout_seconds=args.timeout_seconds,
                 reviewed_asia_news=args.reviewed_asia_news,
+                fixed_news_windows=args.fixed_news_windows,
             )
         )
     except (OSError, ValueError) as exc:

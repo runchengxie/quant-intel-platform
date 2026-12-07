@@ -8,6 +8,7 @@ from ops_common.locale import normalize_locale
 
 from .display import format_decimal
 from .models import DailyReport, MarketEvent, ReportSection
+from .report_time import news_window_role
 
 _SECTION_TITLES = {
     "en-US": {
@@ -46,6 +47,15 @@ _COPY = {
         "unknown_zone": "Timezone unknown",
         "published": "Source publication",
         "filing": "Filing acceptance",
+        "news_window": "Primary news window (start excluded, end included)",
+        "planned_delivery": "Planned delivery (Asia/Shanghai)",
+        "generated": "Generated",
+        "background": "Background / catch-up; not a new publication in this window",
+        "session": "U.S. official session (official close)",
+        "scope_note": (
+            "Daily equity returns use official closes. Extended-hours coverage is unverified; "
+            "cross-asset observations follow their own source boundaries."
+        ),
     },
     "zh-CN": {
         "title": "市场日报",
@@ -62,6 +72,12 @@ _COPY = {
         "unknown_zone": "时区未知",
         "published": "来源发布日期",
         "filing": "申报受理时间",
+        "news_window": "新闻主要统计窗口（不含起点，含截止）",
+        "planned_delivery": "计划发送（北京时间）",
+        "generated": "实际生成",
+        "background": "背景或补充资料，不计入本窗口新增新闻",
+        "session": "美股正式交易时段（官方收盘口径）",
+        "scope_note": "股票日涨跌使用官方收盘价。夜盘和盘后覆盖尚未核实；跨资产行情采用各自来源的统计边界。",
     },
 }
 
@@ -96,6 +112,49 @@ def _reference_note(fact, locale: str) -> str:
     return "; last-session reference" if locale == "en-US" else "；最近交易日参考值及该交易日变动"
 
 
+def render_time_contract(window: dict[str, str], *, locale: str = "en-US") -> list[str]:
+    """Shared presentation for market and Asia report metadata."""
+    from .report_time import validate_time_contract
+
+    window = validate_time_contract(window)
+    copy = _COPY[normalize_locale(locale)]
+    lines = [
+        f"{copy['news_window']}: ({window['news_window_start_at']}, {window['news_cutoff_at']}]",
+        f"{copy['planned_delivery']}: {window['scheduled_delivery_at']}",
+    ]
+    if "us_trade_date" in window:
+        lines.append(
+            f"{copy['session']}: {window['us_trade_date']} · "
+            f"{window['us_regular_open_at']} — {window['us_regular_close_at']}"
+        )
+    return lines + [copy["scope_note"], ""]
+
+
+def _contract_times(report: DailyReport, copy: dict[str, str], locale: str) -> list[str]:
+    if report.time_contract is None:
+        return []
+    return [f"{copy['generated']}: {report.generated_at.isoformat()}"] + render_time_contract(
+        report.time_contract, locale=locale
+    )
+
+
+def _claim_evidence_lines(
+    report: DailyReport, event: MarketEvent | None, copy: dict[str, str], locale: str
+) -> list[str]:
+    if event is None or not (event.publication_precision or report.time_contract):
+        return []
+    lines = [_evidence_time(event, copy, locale)]
+    if (
+        report.time_contract
+        and news_window_role(
+            report.time_contract, event.source_time.isoformat() if event.source_time else None
+        )
+        == "background"
+    ):
+        lines.append(copy["background"])
+    return lines
+
+
 def render_markdown(report: DailyReport, *, locale: str | None = None) -> str:
     normalized_locale = normalize_locale(locale)
     copy = _COPY[normalized_locale]
@@ -117,6 +176,7 @@ def render_markdown(report: DailyReport, *, locale: str | None = None) -> str:
     claims_by_evidence = {
         evidence_id: claim for claim in report.claims for evidence_id in claim.evidence_ids
     }
+    lines.extend(_contract_times(report, copy, normalized_locale))
     events_by_id = {event.id: event for event in report.events}
     lines.extend(_revision_times(report, copy))
     facts_by_id = {fact.id: fact for fact in report.facts}
@@ -179,8 +239,7 @@ def render_markdown(report: DailyReport, *, locale: str | None = None) -> str:
                     )
                     lines.append(f"- {claim.claim}{source}")
                     event = events_by_id.get(claim_id)
-                    if event and event.publication_precision:
-                        lines.append(_evidence_time(event, copy, normalized_locale))
+                    lines.extend(_claim_evidence_lines(report, event, copy, normalized_locale))
         if not section.facts and not section.claims:
             lines.append(copy["empty"])
         lines.append("")

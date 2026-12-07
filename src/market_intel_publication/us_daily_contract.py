@@ -15,6 +15,7 @@ from daily_messenger.daily_report.equity_calendar import (
     expected_observation_date as equity_observation_date,
 )
 from daily_messenger.daily_report.equity_calendar import valid_reference
+from daily_messenger.daily_report.report_time import validate_us_report_time
 from daily_messenger.daily_report.treasury_calendar import expected_observation_date
 
 from .us_news_contract import REVISION_FIELDS, validate_news_payload
@@ -551,6 +552,7 @@ def _valid_sourced_fact_date(  # noqa: PLR0911 - preserve audited validation bra
 
 
 def _validate_report_shapes(payload: dict[str, Any]) -> None:
+    validate_us_report_time(payload)
     for key in ("quality_summary", "source_status"):
         if not isinstance(payload.get(key, {}), dict):
             raise ValueError(f"daily report {key} must be an object")
@@ -634,6 +636,7 @@ def _select(row: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
 
 
 def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
+    time_contract = validate_us_report_time(payload)
     facts = [
         _select(fact, PUBLIC_FACT_FIELDS)
         for fact in payload["facts"]
@@ -729,6 +732,8 @@ def _public_payload(payload: dict[str, Any], manifest: dict[str, Any]) -> dict[s
                 _select(item, REVISION_FIELDS + ("result_content_hash",))
                 for item in quality["news_revision_history"]
             ]
+    if time_contract is not None:
+        result["time_contract"] = time_contract
     return result
 
 

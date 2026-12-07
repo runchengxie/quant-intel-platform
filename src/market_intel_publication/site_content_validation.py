@@ -177,7 +177,15 @@ def validate_public_us_daily(row: dict) -> None:
             key: value
             for key, value in row.items()
             if key
-            not in {"facts", "events", "claims", "sections", "quality_summary", "source_status"}
+            not in {
+                "facts",
+                "events",
+                "claims",
+                "sections",
+                "quality_summary",
+                "source_status",
+                "time_contract",
+            }
         }
     )
     if row.get("publication") != "public" or row.get("schema_version") not in {"1.0", "1.1"}:

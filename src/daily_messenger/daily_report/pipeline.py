@@ -19,6 +19,7 @@ from .facts import build_market_facts
 from .index_quotes import fetch_index_facts
 from .macro import fetch_us_macro_facts
 from .models import DailyReport, MarketFact, ReportSection
+from .report_time import edition_window, with_us_session
 from .reviewed_research import ReviewedResearch, load_reviewed_research
 from .serialization import content_digest, dumps_json, write_json
 
@@ -267,7 +268,8 @@ def _assemble_daily_report(
             quality_summary["revision"] = revision
     report = DailyReport(
         schema_version="1.1"
-        if reviewed and any(event.publication_precision for event in reviewed.events)
+        if config.get("edition_date")
+        or (reviewed and any(event.publication_precision for event in reviewed.events))
         else "1.0",
         as_of=report_cutoff,
         generated_at=report_cutoff,
@@ -279,6 +281,11 @@ def _assemble_daily_report(
         quality_summary=quality_summary,
         source_status=source_status,
         missing_sources=missing_sources,
+        time_contract=with_us_session(
+            edition_window(date.fromisoformat(config["edition_date"]), "morning")
+        )
+        if config.get("edition_date")
+        else None,
     )
     digest = content_digest(report.to_dict())
     report = replace(report, content_hash=digest)

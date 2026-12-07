@@ -26,6 +26,71 @@ def build(rows):
     )
 
 
+def test_fixed_evening_window_uses_v2_and_keeps_v1_unchanged():
+    from datetime import date
+
+    from daily_messenger.daily_report.report_time import edition_window
+    from market_intel_publication.asia_news_contract import public_asia_projection
+
+    window = edition_window(date(2026, 9, 30), "evening")
+    row = fixture_row()
+    row["review"]["cutoff"] = "2026-09-30T18:00:00+08:00"
+    payload = build_public_asia_news(
+        [row],
+        report_date="2026-09-30",
+        generated_at="2026-09-30T20:30:00+08:00",
+        report_sha256=REPORT_HASH,
+        time_contract=window,
+    )
+    assert payload["schema_version"] == "market_intel.asia_news_public.v2"
+    assert payload["cutoff"] == "2026-09-30T18:00:00+08:00"
+    assert (
+        public_asia_projection(payload, report_id=payload["report_id"], report_sha256=REPORT_HASH)[
+            "time_contract"
+        ]
+        == window
+    )
+    assert build([])["cutoff"] == "2026-09-30T19:00:00+08:00"
+
+
+def test_fixed_evening_rejects_after_cutoff_and_wrong_edition():
+    from datetime import date
+
+    from daily_messenger.daily_report.report_time import edition_window
+
+    window = edition_window(date(2026, 9, 30), "evening")
+    candidate, review = reviewed_fixture(
+        published_at="2026-09-30T18:01:00+08:00", retrieved_at="2026-09-30T20:00:00+08:00"
+    )
+    review["cutoff"] = window["news_cutoff_at"]
+    with pytest.raises(ValueError):
+        build_public_asia_news(
+            [{"candidate": asdict(candidate), "review": review}],
+            report_date="2026-09-30",
+            generated_at="2026-09-30T20:30:00+08:00",
+            report_sha256=REPORT_HASH,
+            time_contract=window,
+        )
+    with pytest.raises(ValueError):
+        build_public_asia_news(
+            [],
+            report_date="2026-09-30",
+            generated_at="2026-09-30T20:30:00+08:00",
+            report_sha256=REPORT_HASH,
+            time_contract=edition_window(date(2026, 9, 30), "morning"),
+        )
+
+
+def test_v2_cannot_downgrade_to_legacy_with_null_contract():
+    payload = build([])
+    payload.update(schema_version="market_intel.asia_news_public.v2", time_contract=None)
+    payload["content_sha256"] = digest({k: v for k, v in payload.items() if k != "content_sha256"})
+    with pytest.raises(ValueError):
+        validate_public_asia_news(
+            payload, report_id=payload["report_id"], report_sha256=REPORT_HASH
+        )
+
+
 def fixture_row(market="cn"):
     candidate, review = reviewed_fixture(market=market)
     return {"candidate": asdict(candidate), "review": review}

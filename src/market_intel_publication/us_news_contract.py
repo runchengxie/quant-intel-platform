@@ -11,6 +11,7 @@ from daily_messenger.daily_report.publication_time import (
     publication_time_from_candidate,
     validate_publication_time,
 )
+from daily_messenger.daily_report.report_time import validate_us_report_time
 
 REVISION_FIELDS = ("input_report_sha256", "previous_content_hash", "news_cutoff", "revised_at")
 
@@ -69,11 +70,14 @@ def _validate_history(quality: dict, head: dict) -> None:
 
 def validate_news_payload(payload: dict) -> None:
     """Validate schema1.1 evidence without trusting the revision label."""
+    window = validate_us_report_time(payload)
     quality = payload.get("quality_summary", {})
     cutoff = _instant(payload["as_of"])
     generated = _instant(payload["generated_at"])
     if generated < cutoff:
         raise ValueError("news revision predates market cutoff")
+    if window is not None:
+        cutoff = _instant(window["news_cutoff_at"])
     if quality.get("revision") == "news_only":
         metadata = _revision_metadata(quality.get("news_revision"))
         if _instant(metadata["revised_at"]) != generated:
