@@ -184,12 +184,24 @@ class DailyReport:
     source_status: dict[str, Any] = field(default_factory=dict)
     content_hash: str | None = None
     time_contract: dict[str, str] | None = None
+    report_followup: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.time_contract is not None:
             from .report_time import validate_time_contract
 
             validate_time_contract(self.time_contract)
+        if self.report_followup is not None:
+            from .followup_integration import evidence_rows, validate_us_followup
+
+            validate_us_followup(
+                {
+                    "report_followup": self.report_followup,
+                    "run_id": self.run_id,
+                    "generated_at": self.generated_at.isoformat(),
+                    "facts": evidence_rows(self),
+                }
+            )
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -208,6 +220,10 @@ class DailyReport:
         }
         if self.time_contract is not None:
             result["time_contract"] = dict(self.time_contract)
+        if self.report_followup is not None:
+            import copy
+
+            result["report_followup"] = copy.deepcopy(self.report_followup)
         return result
 
     @classmethod
@@ -246,4 +262,5 @@ class DailyReport:
             source_status=values.get("source_status", {}),
             content_hash=values.get("content_hash"),
             time_contract=values.get("time_contract"),
+            report_followup=values.get("report_followup"),
         )

@@ -412,6 +412,7 @@ def _markdown(
         else []
     )
     lines.extend(source_status)
+    lines.extend(_followup_lines(payload, markdown=True))
     if optional := _optional_missing_labels(payload):
         lines.extend(["## 数据说明", "", f"可选数据未提供：{'、'.join(optional)}。", ""])
     if not source_status:
@@ -540,7 +541,20 @@ def _text_report(payload: dict[str, Any]) -> str:
     if optional := _optional_missing_labels(payload):
         lines.extend(["", "数据说明", f"可选数据未提供：{'、'.join(optional)}。"])
     lines.extend(["", "风险提示：市场有风险，投资需谨慎。", ""])
+    lines.extend(_followup_lines(payload))
     return "\n".join(lines)
+
+
+def _followup_lines(payload: dict[str, Any], *, markdown: bool = False) -> list[str]:
+    from daily_messenger.daily_report.followup import render_followup
+    from daily_messenger.daily_report.followup_integration import validate_us_followup
+
+    context = validate_us_followup(payload)
+    return (
+        ["", *render_followup(context, locale="zh-CN", markdown=markdown), ""]
+        if context is not None
+        else []
+    )
 
 
 def import_report(

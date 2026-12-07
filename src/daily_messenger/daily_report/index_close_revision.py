@@ -60,6 +60,9 @@ def enrich_index_closes(source: Path, manifest: Path, output: Path) -> Path:
         if section.get("key") == "market":
             section.setdefault("facts", []).extend(fact["id"] for fact in added)
     result["generated_at"] = datetime.now(UTC).isoformat()
+    from .followup_integration import refresh_followup_metadata
+
+    refresh_followup_metadata(result)
     result["content_hash"] = content_digest(result)
     serialized = dumps_json(result)
     report_sha = hashlib.sha256(serialized.encode()).hexdigest()

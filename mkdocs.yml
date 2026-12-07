@@ -107,6 +107,7 @@ nav:
       - Web dashboard research note: web-dashboard.en.md
       - Daily schedule: daily-schedule.en.md
       - Report delivery: report-distribution.en.md
+      - Coverage and followup: report-followup.md
       - Maintenance scripts: maintenance-scripts.en.md
       - Roadmap: roadmap.en.md
       - New-machine setup: new-machine-setup.en.md
@@ -159,6 +160,7 @@ nav:
           - 网页看板调研: web-dashboard.md
           - 日程安排: daily-schedule.md
           - 报告投递: report-distribution.md
+          - 数据覆盖与事件接力: report-followup.zh-CN.md
           - 维护脚本: maintenance-scripts.md
           - 路线图: roadmap.md
           - 新机器配置: new-machine-setup.md
