@@ -49,6 +49,8 @@ _COPY = {
         "filing": "Filing acceptance",
         "news_window": "Primary news window (start excluded, end included)",
         "planned_delivery": "Planned delivery (Asia/Shanghai)",
+        "delivery_deadline": "Delivery deadline",
+        "data_ready": "Market-data readiness boundary (not an availability guarantee)",
         "generated": "Generated",
         "background": "Background / catch-up; not a new publication in this window",
         "session": "U.S. official session (official close)",
@@ -74,6 +76,8 @@ _COPY = {
         "filing": "申报受理时间",
         "news_window": "新闻主要统计窗口（不含起点，含截止）",
         "planned_delivery": "计划发送（北京时间）",
+        "delivery_deadline": "投递截止时间",
+        "data_ready": "行情数据最早就绪边界（不保证来源届时可用）",
         "generated": "实际生成",
         "background": "背景或补充资料，不计入本窗口新增新闻",
         "session": "美股正式交易时段（官方收盘口径）",
@@ -122,6 +126,11 @@ def render_time_contract(window: dict[str, str], *, locale: str = "en-US") -> li
         f"{copy['news_window']}: ({window['news_window_start_at']}, {window['news_cutoff_at']}]",
         f"{copy['planned_delivery']}: {window['scheduled_delivery_at']}",
     ]
+    if window["schema_version"] == "report_time.v2":
+        lines += [
+            f"{copy['data_ready']}: {window['data_ready_not_before']}",
+            f"{copy['delivery_deadline']}: {window['delivery_deadline_at']}",
+        ]
     if "us_trade_date" in window:
         lines.append(
             f"{copy['session']}: {window['us_trade_date']} · "
