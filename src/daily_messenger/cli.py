@@ -228,12 +228,28 @@ def _add_btc_parser(subparsers: argparse._SubParsersAction) -> None:
     )
 
 
+def _delivery_options(args: argparse.Namespace) -> dict:
+    return {
+        name: getattr(args, name, None)
+        for name in ("delivery_policy", "delivery_target_at", "delivery_deadline_at")
+    }
+
+
+def _add_delivery_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--delivery-policy", help="Opt-in morning delivery policy (complete-first.v1)"
+    )
+    parser.add_argument("--delivery-target-at", help="Aware planned delivery timestamp")
+    parser.add_argument("--delivery-deadline-at", help="Aware delivery deadline timestamp")
+
+
 def _add_daily_report_parser(subparsers: argparse._SubParsersAction) -> None:
     window = subparsers.add_parser(
         "report-window", help="Calculate a fixed report news window offline"
     )
     window.add_argument("--edition-date", required=True, help="Local date in Asia/Shanghai")
     window.add_argument("--edition", required=True, choices=("morning", "evening"))
+    _add_delivery_options(window)
     for command, help_text in (
         ("market-facts", "Build normalized market facts"),
         ("market-events", "Build normalized market events"),
@@ -243,6 +259,7 @@ def _add_daily_report_parser(subparsers: argparse._SubParsersAction) -> None:
         parser.add_argument("--date", help="Report cutoff date (YYYY-MM-DD)")
         parser.add_argument("--out", default="out/daily_report", help="Artifact output directory")
         if command == "daily-report":
+            _add_delivery_options(parser)
             parser.add_argument(
                 "--edition-date",
                 help="Local morning edition date (Asia/Shanghai); freezes news at 06:00",
@@ -485,7 +502,7 @@ def _dispatch_state_panel(args: argparse.Namespace, logger: logging.Logger) -> i
 
 
 def _daily_report_cutoff(args: argparse.Namespace, now: datetime) -> datetime:
-    from daily_messenger.daily_report.report_time import morning_cutoff
+    from daily_messenger.daily_report.report_time import configured_window, morning_cutoff
 
     ny_now = now.astimezone(ZoneInfo("America/New_York"))
     cutoff = now
@@ -509,11 +526,17 @@ def _daily_report_cutoff(args: argparse.Namespace, now: datetime) -> datetime:
         cutoff = datetime.combine(
             previous_date, time(23, 59, 59), tzinfo=ZoneInfo("America/New_York")
         )
+    configured_window(
+        {"edition_date": getattr(args, "edition_date", None), **_delivery_options(args)}
+    )
     return cutoff
 
 
 def _dispatch_daily_report(args: argparse.Namespace, logger: logging.Logger) -> int:
     if getattr(args, "revise_news", None):
+        if any(value is not None for value in _delivery_options(args).values()):
+            log(logger, logging.ERROR, "daily_report_revision_cannot_change_delivery_policy")
+            return 2
         return _dispatch_news_revision(args, logger)
     if getattr(args, "input_manifest", None) or getattr(args, "news_cutoff", None):
         log(logger, logging.ERROR, "daily_report_revision_mode_required")
@@ -540,6 +563,7 @@ def _dispatch_daily_report(args: argparse.Namespace, logger: logging.Logger) -> 
             "reviewed_draft": reviewed_draft,
             "reviewed_decisions": reviewed_decisions,
             "edition_date": getattr(args, "edition_date", None),
+            **_delivery_options(args),
             "followup_baseline": getattr(args, "followup_baseline", None),
             "followup_review": getattr(args, "followup_review", None),
         },
@@ -650,7 +674,13 @@ def _dispatch_report_window(args: argparse.Namespace, _logger: logging.Logger) -
     from daily_messenger.daily_report.report_time import edition_window
 
     try:
-        print(json.dumps(edition_window(date.fromisoformat(args.edition_date), args.edition)))
+        print(
+            json.dumps(
+                edition_window(
+                    date.fromisoformat(args.edition_date), args.edition, **_delivery_options(args)
+                )
+            )
+        )
     except ValueError:
         return 2
     return 0

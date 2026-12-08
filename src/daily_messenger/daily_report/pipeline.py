@@ -19,7 +19,7 @@ from .facts import build_market_facts
 from .index_quotes import fetch_index_facts
 from .macro import fetch_us_macro_facts
 from .models import DailyReport, MarketFact, ReportSection
-from .report_time import edition_window, with_us_session
+from .report_time import configured_window
 from .reviewed_research import ReviewedResearch, load_reviewed_research
 from .serialization import content_digest, dumps_json, write_json
 
@@ -227,6 +227,7 @@ def _assemble_daily_report(
     provider_config: dict[str, Any] | None = None,
 ) -> DailyReport:
     config = provider_config or {"mode": "live"}
+    time_contract = configured_window(config)
     mode = config.get("mode", "live")
     if mode not in {"live", "fixture", "fail"}:
         raise ValueError(f"unsupported daily report mode: {mode}")
@@ -281,11 +282,7 @@ def _assemble_daily_report(
         quality_summary=quality_summary,
         source_status=source_status,
         missing_sources=missing_sources,
-        time_contract=with_us_session(
-            edition_window(date.fromisoformat(config["edition_date"]), "morning")
-        )
-        if config.get("edition_date")
-        else None,
+        time_contract=time_contract,
     )
     if mode == "live" or config.get("edition_date"):
         from .followup_integration import prepare_followup

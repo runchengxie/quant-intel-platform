@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from .equity_calendar import (
@@ -16,12 +18,19 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 NEW_YORK = ZoneInfo("America/New_York")
 
 
-def edition_window(report_date: date, edition: str) -> dict[str, str]:
+def edition_window(
+    report_date: date,
+    edition: str,
+    *,
+    delivery_policy: str | None = None,
+    delivery_target_at: str | None = None,
+    delivery_deadline_at: str | None = None,
+) -> dict[str, str]:
     """Select a fixed (start, cutoff] publication window; never use retry time."""
     if edition not in {"morning", "evening"}:
         raise ValueError("unsupported report edition")
     cutoff = datetime.combine(report_date, time(6 if edition == "morning" else 18), SHANGHAI)
-    return {
+    window = {
         "schema_version": "report_time.v1",
         "edition_date": report_date.isoformat(),
         "edition": edition,
@@ -30,6 +39,61 @@ def edition_window(report_date: date, edition: str) -> dict[str, str]:
         "news_cutoff_at": cutoff.isoformat(),
         "scheduled_delivery_at": (cutoff + timedelta(hours=1)).isoformat(),
     }
+
+    if all(value is None for value in (delivery_policy, delivery_target_at, delivery_deadline_at)):
+        return window
+    return _complete_first(window, delivery_policy, delivery_target_at, delivery_deadline_at)
+
+
+def _delivery_stamp(value: str | None) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("complete-first requires explicit delivery timestamps")
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None or stamp.utcoffset() is None or stamp.microsecond:
+        raise ValueError("complete-first delivery requires aware whole-second timestamps")
+    return stamp.astimezone(SHANGHAI)
+
+
+def _complete_first(window, policy, target_at, deadline_at):
+    from .cross_asset import COMPLETED_AFTER
+
+    if policy != "complete-first.v1" or window["edition"] != "morning":
+        raise ValueError("unsupported complete-first edition or delivery policy")
+    cutoff = datetime.fromisoformat(window["news_cutoff_at"])
+    # Commodity report date follows the cutoff, independently of NYSE holidays/weekends.
+    report_date = cutoff.astimezone(NEW_YORK).date()
+    ready = datetime.combine(report_date, max(COMPLETED_AFTER.values()), NEW_YORK).astimezone(
+        SHANGHAI
+    )
+    target, deadline = _delivery_stamp(target_at), _delivery_stamp(deadline_at)
+    if (
+        target.date().isoformat() != window["edition_date"]
+        or deadline.date().isoformat() != window["edition_date"]
+        or not ready <= target <= deadline
+        or not cutoff < target
+    ):
+        raise ValueError("complete-first delivery timestamps violate edition or readiness bounds")
+    return window | {
+        "schema_version": "report_time.v2",
+        "delivery_policy": policy,
+        "scheduled_delivery_at": target.isoformat(timespec="seconds"),
+        "delivery_deadline_at": deadline.isoformat(timespec="seconds"),
+        "data_ready_not_before": ready.isoformat(timespec="seconds"),
+    }
+
+
+def configured_window(config: Mapping[str, Any]) -> dict[str, str] | None:
+    options = {
+        name: config.get(name)
+        for name in ("delivery_policy", "delivery_target_at", "delivery_deadline_at")
+    }
+    if not config.get("edition_date"):
+        if any(value is not None for value in options.values()):
+            raise ValueError("delivery policy requires an explicit morning edition date")
+        return None
+    return with_us_session(
+        edition_window(date.fromisoformat(config["edition_date"]), "morning", **options)
+    )
 
 
 def with_us_session(window: dict[str, str]) -> dict[str, str]:
@@ -54,7 +118,16 @@ def validate_time_contract(value: object) -> dict[str, str]:
     if not isinstance(value, dict) or not all(isinstance(v, str) for v in value.values()):
         raise ValueError("invalid report time contract")
     try:
-        expected = edition_window(date.fromisoformat(value["edition_date"]), value["edition"])
+        options = {}
+        if value.get("schema_version") == "report_time.v2":
+            options = {
+                "delivery_policy": value["delivery_policy"],
+                "delivery_target_at": value["scheduled_delivery_at"],
+                "delivery_deadline_at": value["delivery_deadline_at"],
+            }
+        expected = edition_window(
+            date.fromisoformat(value["edition_date"]), value["edition"], **options
+        )
         if any(key.startswith("us_") for key in value):
             expected = with_us_session(expected)
     except (KeyError, TypeError) as exc:

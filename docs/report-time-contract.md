@@ -3,7 +3,7 @@
 [Chinese version](report-time-contract.zh-CN.md)
 
 The versioned contract separates news windows, official equity sessions,
-generation and delivery. Daily delivery remains 07:00 and 19:00 Asia/Shanghai.
+generation and delivery. Default delivery metadata remains 07:00 and 19:00 Asia/Shanghai.
 This implementation does not establish full extended-hours vendor coverage.
 
 | Edition | Main news publication window | Planned delivery |
@@ -59,3 +59,32 @@ Keep the existing 32-required-fact gate, delivery windows, correction policy
 and publication trust controls. Extended-hours enrichment is optional and
 requires separate coverage, delay, aggregation and redistribution verification.
 Source changes alone do not activate a production runtime or send any message.
+
+## Opt-in complete-first morning delivery
+
+Legacy `report_time.v1` retains the 07:00 morning and 19:00 evening delivery
+metadata above. A morning producer may explicitly select `report_time.v2` by
+providing all three options to either `dm report-window` or `dm daily-report`:
+
+```bash
+dm report-window --edition-date 2026-12-09 --edition morning \
+  --delivery-policy complete-first.v1 \
+  --delivery-target-at 2026-12-09T07:45:00+08:00 \
+  --delivery-deadline-at 2026-12-09T08:00:00+08:00
+```
+
+These times illustrate the interface; deployment chooses the target and deadline
+after measuring its pipeline. The news window remains fixed at (18:00, 06:00].
+V2 adds `delivery_policy`, `delivery_deadline_at`, and `data_ready_not_before`;
+`scheduled_delivery_at` carries the explicit target. All serialized delivery
+timestamps use whole seconds in Asia/Shanghai. Both target and deadline must be
+on the edition date, with readiness ≤ target ≤ deadline. Missing options,
+unsupported policies, unknown fields and inconsistent dates are rejected.
+
+Readiness uses the latest provider-owned commodity completion boundary on the
+New York date of the news cutoff: currently 18:15, corresponding to 07:15 Shanghai
+in winter and 06:15 in summer. It does not use the last NYSE trading session date;
+weekend and holiday equity references remain separate. This boundary is not a
+guarantee of vendor availability or settlement prices. Source date, completed-bar
+and quality checks remain unchanged. V2 is morning-only; evening and historical
+v1 artifacts remain valid without rewriting their metadata.
