@@ -11,10 +11,13 @@ from typing import Any
 
 import pandas as pd
 
+from market_intel_config import data_platform_root
+
 from .. import data as D
 from ..market_temperature import build_market_temperature
 
-DEFAULT_EVENING_ARCHIVE_DIR = D.PROJECT_ROOT / "out" / "a_share_daily" / "history"
+EVENING_HISTORY = Path("reports/market-intel/a_share_daily/history")
+DEFAULT_EVENING_ARCHIVE_DIR = data_platform_root() / EVENING_HISTORY
 
 
 def _is_stock(code: str) -> bool:
@@ -401,24 +404,35 @@ def load_turnover_history(trade_date: str, lookback: int = 20) -> list[dict[str,
 
 
 def load_previous_market_temperature(trade_date: str) -> dict[str, Any] | None:
-    """Read the latest archived temperature payload before ``trade_date``."""
-    archive_dir = Path(
-        os.environ.get("A_SHARE_EVENING_ARCHIVE_DIR", str(DEFAULT_EVENING_ARCHIVE_DIR))
-    ).expanduser()
-    candidates: list[tuple[str, Path]] = []
-    for path in archive_dir.glob("evening_review_*.json"):
-        archived_date = path.stem.removeprefix("evening_review_")
-        if len(archived_date) == 8 and archived_date.isdigit() and archived_date < trade_date:
-            candidates.append((archived_date, path))
-    for _date, path in sorted(candidates, reverse=True):
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        temperature = payload.get("market_temperature") if isinstance(payload, dict) else None
-        if isinstance(temperature, dict):
-            return temperature
-    return None
+    """Use only the preceding SSE session, even across holidays or archive gaps."""
+    try:
+        sessions = D.get_week_dates(trade_date)
+        if len(sessions) < 2 or sessions[-1] != trade_date:
+            return None
+        previous = sessions[-2]
+        override = os.environ.get("A_SHARE_EVENING_ARCHIVE_DIR")
+        archive = (
+            Path(override).expanduser()
+            if override
+            else data_platform_root(required=True) / EVENING_HISTORY
+        )
+        path = archive / f"evening_review_{previous}.json"
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RuntimeError):
+        # History is optional. Never guess the date from surviving files.
+        return None
+    if not isinstance(payload, dict) or payload.get("trade_date", previous) != previous:
+        return None
+    temperature = payload.get("market_temperature")
+    if not isinstance(temperature, dict) or temperature.get("trade_date") != previous:
+        return None
+    conditions = temperature.get("validation_conditions", [])
+    if not isinstance(conditions, list) or any(
+        not isinstance(item, dict) or item.get("origin_trade_date") != previous
+        for item in conditions
+    ):
+        return None
+    return temperature
 
 
 def build_review_payload(trade_date: str) -> dict[str, Any]:
