@@ -67,6 +67,7 @@ def test_market_overview_marks_percentage_fallback(
 def test_previous_market_temperature_accepts_windows_utf8_bom(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(review.D, "get_week_dates", lambda _: ["20260714", "20260715"])
     archive = tmp_path / "history"
     archive.mkdir()
     payload = {"market_temperature": {"trade_date": "20260714", "heat_score": 52.0}}
