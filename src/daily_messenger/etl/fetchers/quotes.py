@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import logging
 import os
+import re
 import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime
@@ -178,6 +179,31 @@ def _require_yahoo_bar_complete(
         raise RuntimeError("Yahoo Finance 最新日线尚未完成")
 
 
+def _dated_commodity_rows(symbol, chart, rows, *, zone, cutoff):
+    """Separate a dated contract's daily bar from Yahoo's trailing live tick."""
+    if cutoff is None or not re.fullmatch(
+        r"(?:BZ[FGHJKMNQUVXZ]\d{2}\.NYM|(?:GC|SI)[FGHJKMNQUVXZ]\d{2}\.CMX)", symbol
+    ):
+        return rows
+    meta = chart["meta"]
+    if meta.get("symbol", symbol) != symbol:
+        raise RuntimeError("Yahoo Finance contract symbol mismatch")
+    if not rows or datetime.fromtimestamp(rows[-1][0], zone).time() <= cutoff:
+        return rows
+    # A post-cutoff tick alone cannot establish the completed session price.
+    if (
+        len(rows) == 2
+        and zone.key == "America/New_York"
+        and meta.get("symbol") == symbol
+        and meta.get("instrumentType") == "FUTURE"
+        and meta.get("dataGranularity") == "1d"
+        and meta.get("regularMarketTime") == rows[-1][0] == chart["timestamp"][-1]
+        and datetime.fromtimestamp(rows[0][0], zone).time() == daytime.min
+    ):
+        return rows[:1]
+    raise RuntimeError("Yahoo Finance 指定交易日日线不存在或重复")
+
+
 def fetch_yahoo_daily_snapshot(
     symbol: str,
     *,
@@ -209,10 +235,13 @@ def fetch_yahoo_daily_snapshot(
         raise RuntimeError("Yahoo Finance 未返回足够的有效日线收盘数据")
     if target_date is not None:
         dated_pairs = [
-            (timestamp, close)
-            for timestamp, close in pairs
-            if datetime.fromtimestamp(timestamp, exchange_timezone).date() == target_date
+            pair
+            for pair in pairs
+            if datetime.fromtimestamp(pair[0], exchange_timezone).date() == target_date
         ]
+        dated_pairs = _dated_commodity_rows(
+            symbol, chart, dated_pairs, zone=exchange_timezone, cutoff=completed_after
+        )
         if len(dated_pairs) != 1:
             raise RuntimeError("Yahoo Finance 指定交易日日线不存在或重复")
         position = pairs.index(dated_pairs[0])
