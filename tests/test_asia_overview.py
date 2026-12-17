@@ -364,3 +364,80 @@ def test_legacy_observation_without_kind_keeps_verified_calendar_semantics(tmp_p
     text = asia.render_asia_overview(payload)
     assert '"source_time_kind":"exchange_session_close"' in text
     assert "| 香港 | 恒生指数 | 2026-10-16 | 101.00 | +1.00% | 已收盘 |" in text
+
+
+@pytest.mark.parametrize("key", ["HK", "JP", "KR"])
+def test_recover_missing_previous_close_by_exact_session(monkeypatch, tmp_path, key):
+    import yfinance
+
+    symbol = asia.MARKETS[key][1]
+    requests = []
+
+    class Ticker:
+        def __init__(self, ticker):
+            self.ticker = ticker
+
+        def history(self, **kwargs):
+            if self.ticker == symbol:
+                requests.append(kwargs)
+                if len(requests) == 1:
+                    return bars(["2026-10-14", "2026-10-16"], [80, 101])
+                return bars(["2026-10-15"], [100])
+            return bars(["2026-10-15", "2026-10-16"], [100, 102])
+
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
+    payload = asia.build_asia_report(calendar(tmp_path), "20261016")
+    assert not payload["errors"]
+    assert len(requests) == 2
+    assert requests[1]["start"] == "2026-10-15"
+    assert requests[1]["end"] == "2026-10-16"
+    row = payload["markets"][key]
+    assert row["previous_close"] == 100
+    assert row["change_pct"] == pytest.approx(1)
+    assert "101.00 | +1.00%" in asia.render_asia_overview(payload)
+
+
+def bars(dates, prices):
+    return pd.DataFrame({"Close": prices}, index=pd.DatetimeIndex(dates, tz="Asia/Hong_Kong"))
+
+
+@pytest.mark.parametrize("bad_dates", [["2026-10-09"], ["2026-10-16", "2026-10-16"]])
+def test_invalid_gap_retry_preserves_diagnostic(monkeypatch, bad_dates):
+    import yfinance
+
+    calls = []
+
+    class Ticker:
+        def __init__(self, symbol):
+            pass
+
+        def history(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                return bars(["2026-10-15", "2026-10-19"], [80, 101])
+            return bars(bad_dates, [100] * len(bad_dates))
+
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
+    result = asia._fetch_quotes(asia._day("20261019"), {"JP": True, "HK": False, "KR": False})
+    assert len(calls) == 2
+    assert calls[1]["start"] == "2026-10-16"
+    assert result["JP"]["observed_date"] == "2026-10-15"
+    assert result["JP"]["expected_date"] == "2026-10-16"
+
+
+def test_transport_retry_requires_both_sessions(monkeypatch):
+    import yfinance
+
+    class Ticker:
+        def __init__(self, symbol):
+            pass
+
+        def history(self, **kwargs):
+            if kwargs["start"] != "2026-10-15":
+                raise OSError
+            assert kwargs["end"] == "2026-10-17"
+            return bars(["2026-10-15", "2026-10-16"], [100, 101])
+
+    monkeypatch.setattr(yfinance, "Ticker", Ticker)
+    result = asia._fetch_quotes(asia._day("20261016"), dict.fromkeys(asia.MARKETS, True))
+    assert all(row["previous_close"] == 100 for row in result.values())
