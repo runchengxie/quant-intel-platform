@@ -111,13 +111,7 @@ def _fetch_quotes(day: pd.Timestamp, markets: dict[str, bool]) -> dict:
             quotes[key] = {"error": "not_closed_at_request", "reason_code": "not_closed_at_request"}
             continue
         try:
-            frame = yf.Ticker(symbol).history(
-                start=(day.to_pydatetime() - timedelta(days=15)).strftime("%Y-%m-%d"),
-                end=(day.to_pydatetime() + timedelta(days=1)).strftime("%Y-%m-%d"),
-                auto_adjust=False,
-            )
-            # Daily-bar timestamps label local session opens, not publication times.
-            dates = _validated_bar_dates(frame, calendar_name, day)
+            frame, dates = _session_pair(yf.Ticker(symbol), calendar_name, day)
             quotes[key] = {
                 "date": dates[-1].strftime("%Y%m%d"),
                 "previous_date": dates[-2].strftime("%Y%m%d"),
@@ -131,6 +125,45 @@ def _fetch_quotes(day: pd.Timestamp, markets: dict[str, bool]) -> dict:
             if isinstance(exc, QuoteUnavailable):
                 quotes[key].update(observed_date=exc.observed, expected_date=exc.expected)
     return quotes
+
+
+def _session_pair(ticker: Any, calendar_name: str, day: pd.Timestamp) -> tuple[pd.DataFrame, list]:
+    """Retry once with a different request window, keeping the original diagnostic."""
+    previous = xcals.get_calendar(calendar_name).previous_session(day)
+    end = (day.to_pydatetime() + timedelta(days=1)).strftime("%Y-%m-%d")
+    frame = None
+    try:
+        frame = ticker.history(
+            start=(day.to_pydatetime() - timedelta(days=15)).strftime("%Y-%m-%d"),
+            end=end,
+            auto_adjust=False,
+            timeout=10,
+        )
+        return frame, _validated_bar_dates(frame, calendar_name, day)
+    except Exception as original:  # noqa: BLE001 - retry transport and incomplete histories
+        try:
+            # A one-session query excludes today's potentially incomplete history.
+            gap = (
+                isinstance(original, QuoteUnavailable)
+                and original.code == "preceding_session_missing_or_duplicate"
+                and frame is not None
+                and frame.index.is_unique
+                and frame.index.is_monotonic_increasing
+                and original.observed < original.expected
+            )
+            retry = ticker.history(
+                start=previous.strftime("%Y-%m-%d"),
+                end=day.strftime("%Y-%m-%d") if gap else end,
+                auto_adjust=False,
+                timeout=5,
+            )
+            if gap and frame is not None:
+                if len(retry) != 1 or retry.index.tz is None:
+                    raise  # noqa: TRY301
+                retry = pd.concat([retry.tz_convert(frame.index.tz), frame.tail(1)])
+            return retry, _validated_bar_dates(retry, calendar_name, day)
+        except Exception:  # noqa: BLE001 - preserve the first failure for per-market diagnostics
+            raise original from None
 
 
 def _validated_bar_dates(frame: pd.DataFrame, calendar_name: str, day: pd.Timestamp) -> list:
