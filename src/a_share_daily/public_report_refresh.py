@@ -40,6 +40,7 @@ class OwnerRun:
     env: dict[str, str]
     date: str
     deadline: float
+    asia_index_receipt: Path | None = None
 
     def call(self, name: str, arguments: list[str], filename: str) -> Path:
         """Keep raw owner output private, including diagnostics from unsuccessful commands."""
@@ -81,6 +82,7 @@ class RefreshRequest:
     fixed_news_windows: bool = False
     followup_baseline: Path | None = None
     followup_review: Path | None = None
+    asia_index_receipt: Path | None = None
 
 
 def read_object(path: Path, label: str) -> dict:
@@ -197,15 +199,26 @@ def evening_markdown(run: OwnerRun) -> str:
     calendar = data_root / "assets/tushare/a_share/trade_cal/a_share_trade_cal_latest.parquet"
     markets = session_status(calendar, run.date)
     path = data_root / "reports/market-intel/asia_evening" / f"{run.date}.json"
+    primary = {}
     if path.is_file():
         payload = read_object(path, "dated Asia evening facts")
         if payload.get("schema_version") == "market_intel.asia_evening.v1":
             validate_holiday_report(payload, run.date, markets)
             raise ValueError("legacy Asia facts lack verified close provenance; rebuild v2")
         validate_asia_report(payload, run.date, markets)
+    elif run.asia_index_receipt:
+        from .asia_session import _day, _fetch_quotes
+
+        primary = _fetch_quotes(_day(run.date), markets)
+        payload = build_asia_report(calendar, run.date, quotes=primary)
     else:
         payload = build_asia_report(calendar, run.date)
     expire_pending_observations(payload)
+    if run.asia_index_receipt is not None:
+        from .asia_index_backup import recover_evening
+
+        recover_evening(payload, run.asia_index_receipt, primary)
+        validate_asia_report(payload, run.date, markets)
     (run.stage / "asia_evening.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -388,7 +401,12 @@ def refresh_reports(request: RefreshRequest) -> Path:
         "MARKET_INTEL_REPORT_AUDIT_ONLY": "1",
     }
     run = OwnerRun(
-        owner_cli.resolve(), stage, env, date.replace("-", ""), time.monotonic() + timeout_seconds
+        owner_cli.resolve(),
+        stage,
+        env,
+        date.replace("-", ""),
+        time.monotonic() + timeout_seconds,
+        request.asia_index_receipt,
     )
     renderers = {"evening": evening_markdown, "morning": morning_markdown}
     raw_texts = {name: renderers[name](run) for name in kinds}
@@ -468,6 +486,11 @@ def main() -> None:
         type=Path,
         help="Optional private exact-review bundle; never fetches or approves news",
     )
+    parser.add_argument(
+        "--asia-index-receipt",
+        type=Path,
+        help="Optional operational index receipt for missing evening closes",
+    )
     parser.add_argument("--followup-baseline", type=Path, help="Explicit prior followup artifact")
     parser.add_argument("--followup-review", type=Path, help="Evidence-bound watchpoint directives")
     parser.add_argument(
@@ -489,6 +512,7 @@ def main() -> None:
                 fixed_news_windows=args.fixed_news_windows,
                 followup_baseline=args.followup_baseline,
                 followup_review=args.followup_review,
+                asia_index_receipt=args.asia_index_receipt,
             )
         )
     except (OSError, ValueError) as exc:

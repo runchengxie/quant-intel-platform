@@ -33,7 +33,7 @@ def _read(path: Path, root: Path, limit: int) -> bytes:
     return raw
 
 
-def _quote(code: str, source: dict, receipt: dict, path: Path) -> dict:
+def _verified_closes(code: str, source: dict, receipt: dict, path: Path) -> tuple:
     from .cross_market import _equity_sessions
 
     if source["status"] != "ok" or source["api"] != "index_global":
@@ -71,11 +71,18 @@ def _quote(code: str, source: dict, receipt: dict, path: Path) -> dict:
         values[day] = close
     if sorted(values) != source["source_dates"]:
         raise ValueError("source dates mismatch")
-    if target_day not in values or previous_day not in values:
+    if previous_day not in values:
         raise ValueError("missing target or preceding session")
+    return target, preceding, values.get(target_day), values[previous_day]
+
+
+def _quote(code: str, source: dict, receipt: dict, path: Path) -> dict:
+    target, _, close, previous = _verified_closes(code, source, receipt, path)
+    if close is None:
+        raise ValueError("missing target session")
     return {
-        "close": round(values[target_day], 2),
-        "pct_chg": round((values[target_day] / values[previous_day] - 1) * 100, 2),
+        "close": round(close, 2),
+        "pct_chg": round((close / previous - 1) * 100, 2),
         "as_of_date": target.isoformat(),
         "source": "tushare-compatible",
         "source_url": "https://tushare.pro/document/2?doc_id=211",

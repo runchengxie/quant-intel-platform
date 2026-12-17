@@ -77,6 +77,7 @@ class QuoteUnavailable(ValueError):
 
     def __init__(self, code: str, observed: str = "unknown", expected: str = "unknown"):
         super().__init__(code)
+        self.session_close: float | None = None
         self.code = code
         self.observed = observed
         self.expected = expected
@@ -100,7 +101,7 @@ def _quote_error(quote: dict, code: str, day: pd.Timestamp) -> QuoteUnavailable:
 def _fetch_quotes(day: pd.Timestamp, markets: dict[str, bool]) -> dict:
     import yfinance as yf
 
-    quotes = {}
+    quotes: dict[str, dict] = {}
     for key, (calendar_name, symbol, _) in MARKETS.items():
         if not markets[key]:
             continue
@@ -124,6 +125,10 @@ def _fetch_quotes(day: pd.Timestamp, markets: dict[str, bool]) -> dict:
             quotes[key] = {"error": code, "reason_code": code}
             if isinstance(exc, QuoteUnavailable):
                 quotes[key].update(observed_date=exc.observed, expected_date=exc.expected)
+                if exc.session_close is not None:
+                    quotes[key].update(
+                        session_close=exc.session_close, retrieved_at=datetime.now(UTC).isoformat()
+                    )
     return quotes
 
 
@@ -151,6 +156,8 @@ def _session_pair(ticker: Any, calendar_name: str, day: pd.Timestamp) -> tuple[p
                 and frame.index.is_monotonic_increasing
                 and original.observed < original.expected
             )
+            if gap and isinstance(original, QuoteUnavailable) and frame is not None:
+                original.session_close = float(frame.Close.iloc[-1])
             retry = ticker.history(
                 start=previous.strftime("%Y-%m-%d"),
                 end=day.strftime("%Y-%m-%d") if gap else end,
@@ -397,6 +404,10 @@ def render_asia_overview(payload: dict) -> str:
                 f"- [{label}收盘数据]({row['source_url']})；{row['source_time']}；"
                 f"证据：`{row['evidence_id']}`"
             )
+            if row.get("previous_source_url") == "https://tushare.pro/document/2?doc_id=211":
+                lines.append(
+                    f"- [{label}前收盘数据]({row['previous_source_url']})（{row['previous_session']}）"
+                )
     lines.extend(["", "来源时间为交易所日历规定的实际收盘时间；日线时间戳仅标识当地交易日。"])
     if payload.get("errors"):
         lines.append("数据警告：" + "；".join(payload["errors"]))
