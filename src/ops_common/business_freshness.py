@@ -306,8 +306,22 @@ def _report_datasets_probe(context: FreshnessContext, target: str) -> FreshnessR
     )
 
 
+def _minute_root(root: Path) -> Path:
+    config = os.environ.get("DATA_PLATFORM_MINUTE_LAYOUT")
+    if config is None:
+        return root
+    path = Path(config)
+    if not path.is_absolute():
+        raise ValueError("Expected an absolute minute layout path")
+    layout = json.loads(path.read_text(encoding="utf-8"))
+    disk = Path(layout["disk"])
+    if Path(layout["owner"]) != root.resolve() or disk.resolve(strict=True) != disk:
+        raise ValueError("Minute layout does not match the configured data root")
+    return disk
+
+
 def _minute_market_probe(context: FreshnessContext, target: str) -> FreshnessResult:
-    root = context.data_root / "assets/derived/a_share/minute_1m_tushare"
+    root = _minute_root(context.data_root) / "assets/derived/a_share/minute_1m_tushare"
     fresh = _nonempty_partition(root, target)
     return FreshnessResult(
         fresh=fresh,

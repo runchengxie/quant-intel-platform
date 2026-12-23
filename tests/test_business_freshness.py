@@ -456,3 +456,22 @@ def test_report_windows_deliver_only_current_report_inside_window() -> None:
         ).mode
         == "audit_only"
     )
+
+
+def test_external_minute_probe(tmp_path: Path, monkeypatch) -> None:
+    owner = tmp_path / "control"
+    disk = tmp_path / "minute"
+    date = "20260810"
+    partition = disk / "assets/derived/a_share/minute_1m_tushare" / f"trade_date={date}"
+    partition.mkdir(parents=True)
+    (partition / "part.parquet").write_bytes(b"fixture")
+    layout = tmp_path / "layout.json"
+    layout.write_text(json.dumps({"owner": str(owner), "disk": str(disk)}))
+    monkeypatch.setenv("DATA_PLATFORM_MINUTE_LAYOUT", str(layout))
+    result = probe_stage(
+        FreshnessContext(tmp_path, owner, (date,)),
+        stage_key="minute_market",
+        target_date=date,
+        signal_date=date,
+    )
+    assert result.fresh and result.actual_date == date
